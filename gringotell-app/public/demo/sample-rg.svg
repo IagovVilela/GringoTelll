@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">
+  <rect width="480" height="320" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" rx="8"/>
+  <rect x="24" y="24" width="120" height="150" fill="#e2e8f0" rx="4"/>
+  <text x="84" y="110" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#64748b">FOTO</text>
+  <text x="170" y="56" font-family="system-ui,sans-serif" font-size="18" font-weight="600" fill="#0f172a">REPÚBLICA FEDERATIVA DO BRASIL</text>
+  <text x="170" y="84" font-family="system-ui,sans-serif" font-size="14" fill="#334155">Documento de identidade (demonstração)</text>
+  <text x="170" y="120" font-family="system-ui,sans-serif" font-size="13" fill="#475569">Nome: Ana Costa</text>
+  <text x="170" y="148" font-family="system-ui,sans-serif" font-size="13" fill="#475569">Cidade: Rio de Janeiro</text>
+  <text x="24" y="290" font-family="system-ui,sans-serif" font-size="11" fill="#94a3b8">Arquivo de demonstração  GringoTell seed</text>
+</svg>

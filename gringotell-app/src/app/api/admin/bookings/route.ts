@@ -29,7 +29,13 @@ export async function GET(request: NextRequest) {
       specialist: {
         include: { user: { select: { name: true, email: true } } },
       },
-      service: { select: { title: true, titleEn: true, category: true } },
+      service: {
+        select: {
+          title: true,
+          titleEn: true,
+          category: { select: { slug: true, name: true, nameEn: true } },
+        },
+      },
     },
     orderBy: { scheduledAt: "desc" },
     take: 100,

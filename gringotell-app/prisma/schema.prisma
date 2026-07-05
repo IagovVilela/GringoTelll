@@ -13,15 +13,6 @@ enum UserRole {
   ADMIN
 }
 
-enum ServiceCategory {
-  HEALTH
-  BUREAUCRACY
-  FOOD
-  MOBILITY
-  WORK
-  EDUCATION
-}
-
 enum VerificationStatus {
   PENDING
   APPROVED
@@ -118,24 +109,42 @@ model SpecialistProfile {
   @@index([verificationStatus])
 }
 
+model Category {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  nameEn    String
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  services  Service[]
+  playbooks Playbook[]
+
+  @@index([isActive])
+  @@index([sortOrder])
+}
+
 model Service {
-  id            String          @id @default(cuid())
+  id            String   @id @default(cuid())
   specialistId  String
   title         String
   titleEn       String
   description   String
   descriptionEn String
-  category      ServiceCategory
+  categoryId    String
   priceCents    Int
   durationMin   Int
-  isActive      Boolean         @default(true)
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   specialist SpecialistProfile @relation(fields: [specialistId], references: [id], onDelete: Cascade)
+  category   Category          @relation(fields: [categoryId], references: [id])
   bookings   Booking[]
 
-  @@index([category])
+  @@index([categoryId])
   @@index([specialistId])
 }
 
@@ -202,24 +211,26 @@ model Review {
 }
 
 model Playbook {
-  id        String          @id @default(cuid())
-  slug      String          @unique
-  title     String
-  titleEn   String
-  summary   String
-  summaryEn String
-  category  ServiceCategory
-  content   String
-  contentEn String
-  steps     String
-  stepsEn   String
+  id         String   @id @default(cuid())
+  slug       String   @unique
+  title      String
+  titleEn    String
+  summary    String
+  summaryEn  String
+  categoryId String
+  content    String
+  contentEn  String
+  steps      String
+  stepsEn    String
   estMinutes Int
-  city      String          @default("Rio de Janeiro")
-  published Boolean         @default(true)
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  city       String   @default("Rio de Janeiro")
+  published  Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  @@index([category])
+  category Category @relation(fields: [categoryId], references: [id])
+
+  @@index([categoryId])
   @@index([slug])
 }
 

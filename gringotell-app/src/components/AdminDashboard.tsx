@@ -3,9 +3,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale } from "@/components/LocaleProvider";
-import { Badge, Card, ConfirmDialog } from "@/components/ui";
+import ReportsCharts from "@/components/admin/ReportsCharts";
+import { Badge, Card, ConfirmDialog, MediaPreviewModal, type MediaHint } from "@/components/ui";
+import { MaskedInput } from "@/components/MaskedInput";
 import { whatsappUrl } from "@/lib/phone";
-import { formatPhoneBR } from "@/lib/format-input";
+import { formatPhoneBR, parseBRLInputToCents } from "@/lib/format-input";
+import { categoryDisplayName } from "@/lib/i18n";
+import { slugify, stepsJsonToLines, stepsLinesToJson } from "@/lib/slug";
+import {
+  AUDIT_FILTER_CATEGORIES,
+  formatAuditLog,
+  formatAuditTimestamp,
+  getAuditCategory,
+  getAuditCategoryStyle,
+  groupAuditLogsByDate,
+  type AuditCategoryFilter,
+  type AuditLogEntry,
+} from "@/lib/audit-labels";
 
 type BookingDialog =
   | { type: "cancel"; bookingId: string; serviceTitle: string }
@@ -21,6 +35,7 @@ type Tab =
   | "users"
   | "playbooks"
   | "services"
+  | "categories"
   | "reports"
   | "payouts"
   | "audit";
@@ -57,7 +72,10 @@ type Booking = {
   totalCents: number;
   client: { id: string; name: string; email: string };
   specialist: { user: { name: string; email: string } };
-  service: { title: string; category: string };
+  service: {
+    title: string;
+    category: { slug: string; name: string; nameEn: string };
+  };
 };
 
 type AppUser = {
@@ -78,7 +96,14 @@ type Playbook = {
   slug: string;
   title: string;
   titleEn: string;
-  category: string;
+  summary: string;
+  summaryEn: string;
+  content: string;
+  contentEn: string;
+  steps: string;
+  stepsEn: string;
+  categoryId: string;
+  category: { slug: string; name: string; nameEn: string };
   published: boolean;
   estMinutes: number;
   city: string;
@@ -86,13 +111,28 @@ type Playbook = {
 
 type Service = {
   id: string;
+  specialistId: string;
   title: string;
   titleEn: string;
-  category: string;
+  description: string;
+  descriptionEn: string;
+  categoryId: string;
+  category: { slug: string; name: string; nameEn: string };
   priceCents: number;
+  durationMin: number;
   isActive: boolean;
   specialist: { user: { name: string; email: string } };
   _count: { bookings: number };
+};
+
+type Category = {
+  id: string;
+  slug: string;
+  name: string;
+  nameEn: string;
+  isActive: boolean;
+  sortOrder: number;
+  _count: { services: number; playbooks: number };
 };
 
 type Payout = {
@@ -109,15 +149,7 @@ type Payout = {
   } | null;
 };
 
-type AuditLog = {
-  id: string;
-  action: string;
-  entityType: string;
-  entityId: string;
-  details: string | null;
-  createdAt: string;
-  admin: { name: string; email: string };
-};
+type AuditLog = AuditLogEntry;
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T | null> {
   const res = await fetch(url, init);
@@ -172,55 +204,83 @@ function SpecialistContactLinks({
     noIdDoc: string;
     viewVideo: string;
     noVideo: string;
+    closePreview: string;
+    previewUnavailable: string;
   };
 }) {
   const wa = phone ? whatsappUrl(phone) : "";
+  const [preview, setPreview] = useState<{
+    url: string;
+    title: string;
+    hint: MediaHint;
+  } | null>(null);
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-      {phone && wa ? (
-        <a
-          href={wa}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-medium text-emerald-600 underline"
-        >
-          {labels.contactWhatsApp}: {formatPhoneBR(phone)}
-        </a>
-      ) : (
-        <span className="text-slate-400">{labels.noPhone}</span>
-      )}
-      {idDocumentUrl ? (
-        <a
-          href={idDocumentUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-emerald-600 underline"
-        >
-          {labels.viewIdDoc}
-        </a>
-      ) : (
-        <span className="text-slate-400">{labels.noIdDoc}</span>
-      )}
-      {videoIntroUrl ? (
-        <a
-          href={videoIntroUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-emerald-600 underline"
-        >
-          {labels.viewVideo}
-        </a>
-      ) : (
-        <span className="text-slate-400">{labels.noVideo}</span>
-      )}
-    </div>
+    <>
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+        {phone && wa ? (
+          <a
+            href={wa}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-emerald-600 underline"
+          >
+            {labels.contactWhatsApp}: {formatPhoneBR(phone)}
+          </a>
+        ) : (
+          <span className="text-slate-400">{labels.noPhone}</span>
+        )}
+        {idDocumentUrl ? (
+          <button
+            type="button"
+            onClick={() =>
+              setPreview({
+                url: idDocumentUrl,
+                title: labels.viewIdDoc,
+                hint: "document",
+              })
+            }
+            className="text-emerald-600 underline"
+          >
+            {labels.viewIdDoc}
+          </button>
+        ) : (
+          <span className="text-slate-400">{labels.noIdDoc}</span>
+        )}
+        {videoIntroUrl ? (
+          <button
+            type="button"
+            onClick={() =>
+              setPreview({
+                url: videoIntroUrl,
+                title: labels.viewVideo,
+                hint: "video",
+              })
+            }
+            className="text-emerald-600 underline"
+          >
+            {labels.viewVideo}
+          </button>
+        ) : (
+          <span className="text-slate-400">{labels.noVideo}</span>
+        )}
+      </div>
+      <MediaPreviewModal
+        open={Boolean(preview)}
+        url={preview?.url ?? ""}
+        title={preview?.title ?? ""}
+        closeLabel={labels.closePreview}
+        unavailableLabel={labels.previewUnavailable}
+        hint={preview?.hint}
+        onClose={() => setPreview(null)}
+      />
+    </>
   );
 }
 
 export default function AdminDashboard() {
   const router = useRouter();
-  const { strings } = useLocale();
+  const { locale, strings } = useLocale();
   const t = strings.admin;
 
   const [tab, setTab] = useState<Tab>("overview");
@@ -232,6 +292,15 @@ export default function AdminDashboard() {
   const [users, setUsers] = useState<AppUser[]>([]);
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   const [services, setServices] = useState<Service[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const [categoryError, setCategoryError] = useState("");
+  const [serviceSpecialists, setServiceSpecialists] = useState<Specialist[]>([]);
+  const [editingService, setEditingService] = useState<Service | null>(null);
+  const [showNewService, setShowNewService] = useState(false);
+  const [deleteServiceTarget, setDeleteServiceTarget] = useState<Service | null>(null);
+  const [serviceError, setServiceError] = useState("");
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [pendingPayouts, setPendingPayouts] = useState<
     {
@@ -242,6 +311,7 @@ export default function AdminDashboard() {
     }[]
   >([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [auditFilter, setAuditFilter] = useState<"all" | AuditCategoryFilter>("all");
   const [report, setReport] = useState<{
     summary: {
       totalBookings: number;
@@ -251,7 +321,7 @@ export default function AdminDashboard() {
       revenueCents: number;
       platformFeeCents: number;
     };
-    byStatus: { status: string; _count: number }[];
+    byStatus: { status: string; _count: number | { _all: number } }[];
     categoryBreakdown: {
       title: string;
       category: string;
@@ -271,6 +341,8 @@ export default function AdminDashboard() {
   });
   const [editingPlaybook, setEditingPlaybook] = useState<Playbook | null>(null);
   const [newPlaybook, setNewPlaybook] = useState(false);
+  const [playbookSlug, setPlaybookSlug] = useState("");
+  const [playbookMessage, setPlaybookMessage] = useState("");
   const [bookingDialog, setBookingDialog] = useState<BookingDialog | null>(null);
   const [disputeNotesInput, setDisputeNotesInput] = useState("");
   const [actionError, setActionError] = useState("");
@@ -282,6 +354,7 @@ export default function AdminDashboard() {
     { id: "users", label: t.tabUsers },
     { id: "playbooks", label: t.tabPlaybooks },
     { id: "services", label: t.tabServices },
+    { id: "categories", label: t.tabCategories },
     { id: "reports", label: t.tabReports },
     { id: "payouts", label: t.tabPayouts },
     { id: "audit", label: t.tabAudit },
@@ -330,9 +403,21 @@ export default function AdminDashboard() {
     if (data) setPlaybooks(data.playbooks);
   }, []);
 
+  const loadCategories = useCallback(async () => {
+    const data = await apiFetch<{ categories: Category[] }>("/api/admin/categories");
+    if (data) setCategories(data.categories);
+  }, []);
+
   const loadServices = useCallback(async () => {
     const data = await apiFetch<{ services: Service[] }>("/api/admin/services");
     if (data) setServices(data.services);
+  }, []);
+
+  const loadServiceSpecialists = useCallback(async () => {
+    const data = await apiFetch<{ specialists: Specialist[] }>(
+      "/api/admin/specialists?status=APPROVED",
+    );
+    if (data) setServiceSpecialists(data.specialists);
   }, []);
 
   const loadReports = useCallback(async () => {
@@ -365,15 +450,27 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     loadOverview();
-  }, [loadOverview]);
+    loadCategories();
+  }, [loadOverview, loadCategories]);
 
   useEffect(() => {
     if (tab === "specialists") loadSpecialists();
     if (tab === "bookings") loadBookings();
     if (tab === "users") loadUsers();
-    if (tab === "playbooks") loadPlaybooks();
-    if (tab === "services") loadServices();
-    if (tab === "reports") loadReports();
+    if (tab === "playbooks") {
+      loadPlaybooks();
+      loadCategories();
+    }
+    if (tab === "categories") loadCategories();
+    if (tab === "services") {
+      loadServices();
+      loadServiceSpecialists();
+      loadCategories();
+    }
+    if (tab === "reports") {
+      loadReports();
+      loadCategories();
+    }
     if (tab === "payouts") loadPayouts();
     if (tab === "audit") loadAudit();
   }, [
@@ -383,6 +480,8 @@ export default function AdminDashboard() {
     loadUsers,
     loadPlaybooks,
     loadServices,
+    loadCategories,
+    loadServiceSpecialists,
     loadReports,
     loadPayouts,
     loadAudit,
@@ -487,6 +586,111 @@ export default function AdminDashboard() {
     loadServices();
   }
 
+  async function saveService(e: React.FormEvent<HTMLFormElement>, serviceId?: string) {
+    e.preventDefault();
+    setServiceError("");
+    const form = new FormData(e.currentTarget);
+    const priceCents = parseBRLInputToCents(form.get("priceCents") as string);
+
+    const payload = {
+      title: form.get("title") as string,
+      titleEn: form.get("titleEn") as string,
+      description: form.get("description") as string,
+      descriptionEn: form.get("descriptionEn") as string,
+      categoryId: form.get("categoryId") as string,
+      priceCents,
+      durationMin: Number(form.get("durationMin")),
+      ...(serviceId
+        ? { serviceId }
+        : { specialistId: form.get("specialistId") as string }),
+    };
+
+    const res = await fetch("/api/admin/services", {
+      method: serviceId ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setServiceError((data as { error?: string }).error ?? t.actionFailed);
+      return;
+    }
+
+    setEditingService(null);
+    setShowNewService(false);
+    loadServices();
+  }
+
+  async function confirmDeleteService() {
+    if (!deleteServiceTarget) return;
+    const res = await fetch(
+      `/api/admin/services?serviceId=${deleteServiceTarget.id}`,
+      { method: "DELETE" },
+    );
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setServiceError((data as { error?: string }).error ?? t.deleteServiceBlocked);
+      setDeleteServiceTarget(null);
+      return;
+    }
+    setDeleteServiceTarget(null);
+    loadServices();
+  }
+
+
+  async function saveCategory(e: React.FormEvent<HTMLFormElement>, id?: string) {
+    e.preventDefault();
+    setCategoryError("");
+    const form = new FormData(e.currentTarget);
+
+    const payload = {
+      ...(id ? { id } : {}),
+      slug: (form.get("slug") as string).toUpperCase(),
+      name: form.get("name") as string,
+      nameEn: form.get("nameEn") as string,
+      sortOrder: Number(form.get("sortOrder")) || 0,
+      isActive: form.get("isActive") === "on",
+    };
+
+    const res = await fetch("/api/admin/categories", {
+      method: id ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setCategoryError((data as { error?: string }).error ?? t.actionFailed);
+      return;
+    }
+
+    setEditingCategory(null);
+    setShowNewCategory(false);
+    loadCategories();
+  }
+
+  async function deleteCategory(cat: Category) {
+    if (!confirm(t.deleteCategoryConfirm)) return;
+    const res = await fetch(`/api/admin/categories?id=${cat.id}`, {
+      method: "DELETE",
+    });
+    const data = await res.json().catch(() => ({}));
+    if ((data as { softDeleted?: boolean }).softDeleted) {
+      alert(t.cannotDeleteCategory);
+    }
+    loadCategories();
+  }
+
+  async function toggleCategoryActive(id: string, isActive: boolean) {
+    await fetch("/api/admin/categories", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, isActive }),
+    });
+    loadCategories();
+  }
+
   async function createPayout(bookingId: string) {
     await fetch("/api/admin/payouts", {
       method: "POST",
@@ -506,29 +710,50 @@ export default function AdminDashboard() {
   }
 
   async function savePlaybook(form: FormData, id?: string) {
+    const title = (form.get("title") as string)?.trim();
+    const rawSlug = (form.get("slug") as string)?.trim();
+    const slug = slugify(rawSlug || title);
+
+    if (!slug) {
+      setPlaybookMessage("Slug inválido. Use letras minúsculas e hífens.");
+      return;
+    }
+
+    const stepsText = (form.get("steps") as string) ?? "";
+    const stepsEnText = (form.get("stepsEn") as string) ?? "";
+
     const payload = {
-      slug: form.get("slug") as string,
-      title: form.get("title") as string,
-      titleEn: form.get("titleEn") as string,
-      summary: form.get("summary") as string,
-      summaryEn: form.get("summaryEn") as string,
-      category: form.get("category") as string,
-      content: form.get("content") as string,
-      contentEn: form.get("contentEn") as string,
+      slug,
+      title,
+      titleEn: (form.get("titleEn") as string)?.trim(),
+      summary: (form.get("summary") as string)?.trim() ?? "",
+      summaryEn: (form.get("summaryEn") as string)?.trim() ?? "",
+      categoryId: form.get("categoryId") as string,
+      content: (form.get("content") as string)?.trim() ?? "",
+      contentEn: (form.get("contentEn") as string)?.trim() ?? "",
+      steps: stepsLinesToJson(stepsText),
+      stepsEn: stepsLinesToJson(stepsEnText || stepsText),
       estMinutes: parseInt(form.get("estMinutes") as string, 10) || 30,
-      city: form.get("city") as string,
+      city: (form.get("city") as string)?.trim() || "Rio de Janeiro",
       published: form.get("published") === "on",
       ...(id ? { id } : {}),
     };
 
-    await fetch("/api/admin/playbooks", {
+    const res = await fetch("/api/admin/playbooks", {
       method: id ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
 
+    if (!res.ok) {
+      setPlaybookMessage("Erro ao salvar o guia. Verifique slug único e campos obrigatórios.");
+      return;
+    }
+
+    setPlaybookMessage(t.playbookSaved);
     setEditingPlaybook(null);
     setNewPlaybook(false);
+    setPlaybookSlug("");
     loadPlaybooks();
   }
 
@@ -607,6 +832,8 @@ export default function AdminDashboard() {
                         noIdDoc: t.noIdDoc,
                         viewVideo: t.viewVideo,
                         noVideo: t.noVideo,
+                        closePreview: t.closePreview,
+                        previewUnavailable: t.previewUnavailable,
                       }}
                     />
                     <div className="mt-4 flex gap-2">
@@ -673,6 +900,8 @@ export default function AdminDashboard() {
                     noIdDoc: t.noIdDoc,
                     viewVideo: t.viewVideo,
                     noVideo: t.noVideo,
+                    closePreview: t.closePreview,
+                    previewUnavailable: t.previewUnavailable,
                   }}
                 />
               </div>
@@ -858,10 +1087,23 @@ export default function AdminDashboard() {
 
       {tab === "playbooks" && (
         <div className="mt-6 space-y-4">
+          <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            {t.playbookHelp}
+          </p>
+
+          {playbookMessage && (
+            <p className="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-700">
+              {playbookMessage}
+            </p>
+          )}
+
           <button
+            type="button"
             onClick={() => {
               setNewPlaybook(true);
               setEditingPlaybook(null);
+              setPlaybookSlug("");
+              setPlaybookMessage("");
             }}
             className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
           >
@@ -878,30 +1120,199 @@ export default function AdminDashboard() {
                     editingPlaybook?.id,
                   );
                 }}
-                className="space-y-3"
+                className="space-y-4"
               >
-                <div className="grid gap-3 md:grid-cols-2">
-                  <input name="slug" placeholder="slug" defaultValue={editingPlaybook?.slug} required className="rounded border px-3 py-2 text-sm" />
-                  <select name="category" defaultValue={editingPlaybook?.category ?? "HEALTH"} className="rounded border px-3 py-2 text-sm">
-                    {["HEALTH", "BUREAUCRACY", "FOOD", "MOBILITY", "WORK", "EDUCATION"].map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                  <input name="title" placeholder={t.titlePt} defaultValue={editingPlaybook?.title} required className="rounded border px-3 py-2 text-sm" />
-                  <input name="titleEn" placeholder={t.titleEn} defaultValue={editingPlaybook?.titleEn} required className="rounded border px-3 py-2 text-sm" />
-                  <input name="summary" placeholder={t.summaryPt} className="rounded border px-3 py-2 text-sm" />
-                  <input name="summaryEn" placeholder={t.summaryEn} className="rounded border px-3 py-2 text-sm" />
-                  <input name="city" defaultValue={editingPlaybook?.city ?? "Rio de Janeiro"} className="rounded border px-3 py-2 text-sm" />
-                  <input name="estMinutes" type="number" defaultValue={editingPlaybook?.estMinutes ?? 30} className="rounded border px-3 py-2 text-sm" />
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="md:col-span-2">
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.titlePt}
+                    </label>
+                    <input
+                      name="title"
+                      defaultValue={editingPlaybook?.title}
+                      required
+                      onChange={(e) => {
+                        if (!editingPlaybook && !playbookSlug) {
+                          setPlaybookSlug(slugify(e.target.value));
+                        }
+                      }}
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.titleEn}
+                    </label>
+                    <input
+                      name="titleEn"
+                      defaultValue={editingPlaybook?.titleEn}
+                      required
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.playbookSlug}
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        name="slug"
+                        value={
+                          editingPlaybook
+                            ? editingPlaybook.slug
+                            : playbookSlug
+                        }
+                        onChange={(e) => setPlaybookSlug(slugify(e.target.value))}
+                        required
+                        readOnly={Boolean(editingPlaybook)}
+                        placeholder="como-pegar-onibus"
+                        className="min-w-[200px] flex-1 rounded-lg border px-3 py-2 text-sm"
+                      />
+                      {!editingPlaybook && (
+                        <button
+                          type="button"
+                          className="rounded-lg border px-3 py-2 text-sm"
+                          onClick={() => {
+                            const titleInput = document.querySelector<HTMLInputElement>(
+                              'input[name="title"]',
+                            );
+                            if (titleInput?.value) {
+                              setPlaybookSlug(slugify(titleInput.value));
+                            }
+                          }}
+                        >
+                          {t.generateSlug}
+                        </button>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">{t.playbookSlugHint}</p>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.summaryPt}
+                    </label>
+                    <input
+                      name="summary"
+                      defaultValue={editingPlaybook?.summary}
+                      placeholder="Texto curto que aparece no card"
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.summaryEn}
+                    </label>
+                    <input
+                      name="summaryEn"
+                      defaultValue={editingPlaybook?.summaryEn}
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      Categoria
+                    </label>
+                    <select
+                      name="categoryId"
+                      defaultValue={editingPlaybook?.categoryId ?? categories[0]?.id}
+                      required
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
+                    >
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {categoryDisplayName(locale, c)} ({c.slug})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.playbookEstMinutes}
+                    </label>
+                    <input
+                      name="estMinutes"
+                      type="number"
+                      min={5}
+                      defaultValue={editingPlaybook?.estMinutes ?? 30}
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.playbookCity}
+                    </label>
+                    <input
+                      name="city"
+                      defaultValue={editingPlaybook?.city ?? "Rio de Janeiro"}
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
+                    />
+                  </div>
                 </div>
-                <textarea name="content" placeholder={t.contentPt} rows={3} className="w-full rounded border px-3 py-2 text-sm" />
-                <textarea name="contentEn" placeholder={t.contentEn} rows={3} className="w-full rounded border px-3 py-2 text-sm" />
+
+                <div>
+                  <label className="mb-1 block text-sm font-medium">
+                    {t.contentPt}
+                  </label>
+                  <p className="mb-1 text-xs text-slate-500">{t.playbookContentHint}</p>
+                  <textarea
+                    name="content"
+                    rows={6}
+                    defaultValue={editingPlaybook?.content}
+                    className="w-full rounded-lg border px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium">
+                    {t.contentEn}
+                  </label>
+                  <textarea
+                    name="contentEn"
+                    rows={6}
+                    defaultValue={editingPlaybook?.contentEn}
+                    className="w-full rounded-lg border px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.playbookStepsPt}
+                    </label>
+                    <p className="mb-1 text-xs text-slate-500">{t.playbookStepsHint}</p>
+                    <textarea
+                      name="steps"
+                      rows={6}
+                      defaultValue={stepsJsonToLines(editingPlaybook?.steps)}
+                      placeholder={"Vá até o ponto de ônibus\nDê sinal com a mão\nPague a passagem"}
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.playbookStepsEn}
+                    </label>
+                    <textarea
+                      name="stepsEn"
+                      rows={6}
+                      defaultValue={stepsJsonToLines(editingPlaybook?.stepsEn)}
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
                 <label className="flex items-center gap-2 text-sm">
-                  <input name="published" type="checkbox" defaultChecked={editingPlaybook?.published ?? true} />
+                  <input
+                    name="published"
+                    type="checkbox"
+                    defaultChecked={editingPlaybook?.published ?? true}
+                  />
                   {t.published}
                 </label>
+
                 <div className="flex gap-2">
-                  <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white">
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+                  >
                     {t.save}
                   </button>
                   <button
@@ -909,6 +1320,7 @@ export default function AdminDashboard() {
                     onClick={() => {
                       setNewPlaybook(false);
                       setEditingPlaybook(null);
+                      setPlaybookSlug("");
                     }}
                     className="rounded-lg border px-4 py-2 text-sm"
                   >
@@ -925,21 +1337,37 @@ export default function AdminDashboard() {
                 <div>
                   <p className="font-semibold">{pb.title}</p>
                   <p className="text-sm text-slate-600">
-                    {pb.slug} · {pb.category} · {pb.estMinutes} min
+                    {categoryDisplayName(locale, pb.category)} · ~{pb.estMinutes} min ·{" "}
+                    <code className="rounded bg-slate-100 px-1">{pb.slug}</code>
                   </p>
+                  {pb.summary && (
+                    <p className="mt-1 text-sm text-slate-500 line-clamp-2">{pb.summary}</p>
+                  )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {!pb.published && <Badge variant="warning">{t.draft}</Badge>}
+                  <a
+                    href={`/playbooks/${pb.slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sm text-emerald-600 underline"
+                  >
+                    {t.viewOnSite}
+                  </a>
                   <button
+                    type="button"
                     onClick={() => {
                       setEditingPlaybook(pb);
                       setNewPlaybook(false);
+                      setPlaybookSlug(pb.slug);
+                      setPlaybookMessage("");
                     }}
                     className="text-sm text-emerald-600"
                   >
                     {t.edit}
                   </button>
                   <button
+                    type="button"
                     onClick={() => deletePlaybook(pb.id)}
                     className="text-sm text-red-600"
                   >
@@ -952,31 +1380,345 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {tab === "services" && (
-        <div className="mt-6 space-y-3">
-          {services.map((svc) => (
-            <Card key={svc.id} className="p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-semibold">{svc.title}</p>
-                  <p className="text-sm text-slate-600">
-                    {svc.specialist.user.name} · {formatBRL(svc.priceCents)} ·{" "}
-                    {svc._count.bookings} {t.bookings.toLowerCase()}
-                  </p>
+      {tab === "categories" && (
+        <div className="mt-6 space-y-4">
+          <button
+            type="button"
+            onClick={() => {
+              setShowNewCategory(true);
+              setEditingCategory(null);
+              setCategoryError("");
+            }}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+          >
+            {t.newCategory}
+          </button>
+
+          {categoryError && (
+            <p className="rounded-lg bg-red-50 px-4 py-2 text-sm text-red-700">
+              {categoryError}
+            </p>
+          )}
+
+          {(showNewCategory || editingCategory) && (
+            <Card>
+              <h3 className="font-semibold">
+                {editingCategory ? t.editCategory : t.newCategory}
+              </h3>
+              <form
+                onSubmit={(e) => saveCategory(e, editingCategory?.id)}
+                className="mt-4 space-y-3"
+              >
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div>
+                    <input
+                      name="slug"
+                      placeholder={t.categorySlug}
+                      defaultValue={editingCategory?.slug}
+                      required
+                      disabled={Boolean(editingCategory)}
+                      className="w-full rounded border px-3 py-2 text-sm disabled:bg-slate-100"
+                    />
+                    <p className="mt-1 text-xs text-slate-500">{t.categorySlugHint}</p>
+                  </div>
+                  <input
+                    name="sortOrder"
+                    type="number"
+                    placeholder={t.categorySortOrder}
+                    defaultValue={editingCategory?.sortOrder ?? 0}
+                    className="rounded border px-3 py-2 text-sm"
+                  />
+                  <input
+                    name="name"
+                    placeholder={t.categoryName}
+                    defaultValue={editingCategory?.name}
+                    required
+                    className="rounded border px-3 py-2 text-sm"
+                  />
+                  <input
+                    name="nameEn"
+                    placeholder={t.categoryNameEn}
+                    defaultValue={editingCategory?.nameEn}
+                    required
+                    className="rounded border px-3 py-2 text-sm"
+                  />
                 </div>
-                <button
-                  onClick={() => toggleService(svc.id, !svc.isActive)}
-                  className={`rounded-lg px-3 py-1.5 text-sm ${
-                    svc.isActive
-                      ? "border border-red-200 text-red-600"
-                      : "bg-emerald-600 text-white"
-                  }`}
-                >
-                  {svc.isActive ? t.deactivate : t.activate}
-                </button>
-              </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    name="isActive"
+                    type="checkbox"
+                    defaultChecked={editingCategory?.isActive ?? true}
+                  />
+                  {t.categoryActive}
+                </label>
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+                  >
+                    {t.save}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNewCategory(false);
+                      setEditingCategory(null);
+                      setCategoryError("");
+                    }}
+                    className="rounded-lg border px-4 py-2 text-sm"
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
+              </form>
             </Card>
-          ))}
+          )}
+
+          {categories.length === 0 ? (
+            <p className="text-slate-500">{t.noCategories}</p>
+          ) : (
+            categories.map((cat) => (
+              <Card key={cat.id} className="p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">
+                      {categoryDisplayName(locale, cat)}
+                      {!cat.isActive && (
+                        <span className="ml-2">
+                          <Badge variant="warning">{t.inactive}</Badge>
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-sm text-slate-600">
+                      {cat.slug} · {cat._count.services} {t.tabServices.toLowerCase()} ·{" "}
+                      {cat._count.playbooks} {t.tabPlaybooks.toLowerCase()}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCategory(cat);
+                        setShowNewCategory(false);
+                        setCategoryError("");
+                      }}
+                      className="text-sm text-emerald-600"
+                    >
+                      {t.edit}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleCategoryActive(cat.id, !cat.isActive)}
+                      className="text-sm text-slate-600"
+                    >
+                      {cat.isActive ? t.deactivate : t.activate}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteCategory(cat)}
+                      className="text-sm text-red-600"
+                    >
+                      {t.delete}
+                    </button>
+                  </div>
+                </div>
+              </Card>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === "services" && (
+        <div className="mt-6 space-y-4">
+          <button
+            type="button"
+            onClick={() => {
+              setShowNewService(true);
+              setEditingService(null);
+              setServiceError("");
+            }}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-700"
+          >
+            {t.newService}
+          </button>
+
+          {serviceError && (
+            <p className="rounded-lg bg-red-50 px-4 py-2 text-sm text-red-700">
+              {serviceError}
+            </p>
+          )}
+
+          {(showNewService || editingService) && (
+            <Card>
+              <h3 className="font-semibold">
+                {editingService ? t.editService : t.newService}
+              </h3>
+              <form
+                onSubmit={(e) => saveService(e, editingService?.id)}
+                className="mt-4 space-y-3"
+              >
+                {!editingService && (
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      {t.selectSpecialist}
+                    </label>
+                    <select
+                      name="specialistId"
+                      required
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    >
+                      <option value="">{t.selectSpecialist}</option>
+                      {serviceSpecialists.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.user.name} ({sp.user.email})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="grid gap-3 md:grid-cols-2">
+                  <input
+                    name="title"
+                    placeholder={t.titlePt}
+                    defaultValue={editingService?.title}
+                    required
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    name="titleEn"
+                    placeholder={t.titleEn}
+                    defaultValue={editingService?.titleEn}
+                    required
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <textarea
+                  name="description"
+                  placeholder={t.descPt}
+                  defaultValue={editingService?.description}
+                  required
+                  rows={2}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+                <textarea
+                  name="descriptionEn"
+                  placeholder={t.descEn}
+                  defaultValue={editingService?.descriptionEn}
+                  required
+                  rows={2}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+                <div className="grid gap-3 md:grid-cols-3">
+                  <select
+                    name="categoryId"
+                    defaultValue={editingService?.categoryId ?? categories[0]?.id}
+                    required
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {categoryDisplayName(locale, c)}
+                      </option>
+                    ))}
+                  </select>
+                  <MaskedInput
+                    mask="brl"
+                    name="priceCents"
+                    required
+                    defaultValue={editingService?.priceCents ?? 8000}
+                    placeholder={t.price}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    name="durationMin"
+                    type="number"
+                    min={15}
+                    required
+                    defaultValue={editingService?.durationMin ?? 60}
+                    placeholder={t.duration}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+                  >
+                    {t.save}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNewService(false);
+                      setEditingService(null);
+                      setServiceError("");
+                    }}
+                    className="rounded-lg border border-slate-200 px-4 py-2 text-sm"
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
+              </form>
+            </Card>
+          )}
+
+          {services.length === 0 ? (
+            <p className="text-slate-500">{t.noServices}</p>
+          ) : (
+            services.map((svc) => (
+              <Card key={svc.id} className="p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">
+                      {svc.title}
+                      {!svc.isActive && (
+                        <span className="ml-2">
+                          <Badge variant="warning">{t.inactive}</Badge>
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-sm text-slate-600">
+                      {svc.specialist.user.name} ·{" "}
+                      {categoryDisplayName(locale, svc.category)} ·{" "}
+                      {formatBRL(svc.priceCents)} · {svc.durationMin} min ·{" "}
+                      {svc._count.bookings} {t.bookings.toLowerCase()}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingService(svc);
+                        setShowNewService(false);
+                        setServiceError("");
+                      }}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-emerald-700"
+                    >
+                      {t.edit}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteServiceTarget(svc)}
+                      className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600"
+                    >
+                      {t.delete}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleService(svc.id, !svc.isActive)}
+                      className={`rounded-lg px-3 py-1.5 text-sm ${
+                        svc.isActive
+                          ? "border border-red-200 text-red-600"
+                          : "bg-emerald-600 text-white"
+                      }`}
+                    >
+                      {svc.isActive ? t.deactivate : t.activate}
+                    </button>
+                  </div>
+                </div>
+              </Card>
+            ))
+          )}
         </div>
       )}
 
@@ -1015,13 +1757,11 @@ export default function AdminDashboard() {
               className="rounded border px-3 py-2 text-sm"
             >
               <option value="">{t.allCategories}</option>
-              {["HEALTH", "BUREAUCRACY", "FOOD", "MOBILITY", "WORK", "EDUCATION"].map(
-                (c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ),
-              )}
+              {categories.map((c) => (
+                <option key={c.id} value={c.slug}>
+                  {categoryDisplayName(locale, c)}
+                </option>
+              ))}
             </select>
             <button
               onClick={loadReports}
@@ -1055,41 +1795,25 @@ export default function AdminDashboard() {
                 ))}
               </div>
 
-              <section>
-                <h3 className="font-semibold">{t.byCategory}</h3>
-                <div className="mt-2 space-y-2">
-                  {report.categoryBreakdown.map((row) => (
-                    <div
-                      key={row.title}
-                      className="flex justify-between rounded-lg bg-slate-50 px-4 py-2 text-sm"
-                    >
-                      <span>
-                        {row.title} ({row.category})
-                      </span>
-                      <span>
-                        {row.count} · {formatBRL(row.revenueCents)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              <section>
-                <h3 className="font-semibold">{t.byCity}</h3>
-                <div className="mt-2 space-y-2">
-                  {report.cityBreakdown.map((row) => (
-                    <div
-                      key={`${row.city}-${row.specialistName}`}
-                      className="flex justify-between rounded-lg bg-slate-50 px-4 py-2 text-sm"
-                    >
-                      <span>
-                        {row.city} — {row.specialistName}
-                      </span>
-                      <span>{row.count}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
+              <ReportsCharts
+                data={{
+                  byStatus: report.byStatus,
+                  categoryBreakdown: report.categoryBreakdown,
+                  cityBreakdown: report.cityBreakdown,
+                }}
+                labels={{
+                  chartByStatus: t.chartByStatus,
+                  chartByCategory: t.chartByCategory,
+                  chartByCity: t.chartByCity,
+                  chartCount: t.chartCount,
+                  chartRevenue: t.chartRevenue,
+                  noChartData: t.noChartData,
+                }}
+                formatCategoryLabel={(slug) => {
+                  const cat = categories.find((c) => c.slug === slug);
+                  return cat ? categoryDisplayName(locale, cat) : slug;
+                }}
+              />
             </>
           )}
         </div>
@@ -1161,34 +1885,121 @@ export default function AdminDashboard() {
       )}
 
       {tab === "audit" && (
-        <div className="mt-6 space-y-2">
+        <div className="mt-6 space-y-4">
+          <p className="text-sm text-slate-600">{t.audit.help}</p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={auditFilter}
+              onChange={(e) =>
+                setAuditFilter(e.target.value as "all" | AuditCategoryFilter)
+              }
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="all">{t.audit.filterAll}</option>
+              {AUDIT_FILTER_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {
+                    {
+                      payouts: t.audit.filterPayouts,
+                      bookings: t.audit.filterBookings,
+                      specialists: t.audit.filterSpecialists,
+                      services: t.audit.filterServices,
+                      playbooks: t.audit.filterPlaybooks,
+                      users: t.audit.filterUsers,
+                    }[category]
+                  }
+                </option>
+              ))}
+            </select>
+          </div>
+
           {auditLogs.length === 0 ? (
             <p className="text-slate-500">{t.noAuditLogs}</p>
           ) : (
-            auditLogs.map((log) => (
-              <div
-                key={log.id}
-                className="rounded-lg border border-slate-100 bg-white px-4 py-3 text-sm"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{log.action}</span>
-                  <span className="text-xs text-slate-500">
-                    {new Date(log.createdAt).toLocaleString()}
-                  </span>
-                </div>
-                <p className="text-slate-600">
-                  {log.entityType} · {log.entityId.slice(0, 8)}…
-                </p>
-                <p className="text-xs text-slate-500">
-                  {t.by} {log.admin.name}
-                </p>
-                {log.details && (
-                  <pre className="mt-1 overflow-x-auto text-xs text-slate-400">
-                    {log.details}
-                  </pre>
-                )}
-              </div>
-            ))
+            (() => {
+              const filtered =
+                auditFilter === "all"
+                  ? auditLogs
+                  : auditLogs.filter(
+                      (log) => getAuditCategory(log.action) === auditFilter,
+                    );
+
+              if (filtered.length === 0) {
+                return <p className="text-slate-500">{t.noAuditLogs}</p>;
+              }
+
+              const groups = groupAuditLogsByDate(filtered, locale, {
+                today: t.audit.dateToday,
+                yesterday: t.audit.dateYesterday,
+              });
+
+              return groups.map((group) => (
+                <section key={group.label} className="space-y-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    {group.label}
+                  </h3>
+                  <div className="space-y-2">
+                    {group.logs.map((log) => {
+                      const display = formatAuditLog(log, locale, t.audit);
+                      const style = getAuditCategoryStyle(display.category);
+
+                      return (
+                        <div
+                          key={log.id}
+                          className="flex gap-3 rounded-xl border border-slate-100 bg-white px-4 py-3 shadow-sm"
+                        >
+                          <div
+                            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${style.bg} ${style.text}`}
+                            aria-hidden
+                          >
+                            {style.symbol}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-medium text-slate-900">
+                                    {display.title}
+                                  </p>
+                                  <Badge variant={display.badgeVariant}>
+                                    {
+                                      {
+                                        payouts: t.audit.filterPayouts,
+                                        bookings: t.audit.filterBookings,
+                                        specialists: t.audit.filterSpecialists,
+                                        services: t.audit.filterServices,
+                                        playbooks: t.audit.filterPlaybooks,
+                                        users: t.audit.filterUsers,
+                                      }[display.category]
+                                    }
+                                  </Badge>
+                                </div>
+                                <p className="mt-0.5 text-sm text-slate-600">
+                                  {display.summary}
+                                </p>
+                              </div>
+                              <time
+                                dateTime={log.createdAt}
+                                className="shrink-0 text-xs text-slate-400"
+                                title={new Date(log.createdAt).toLocaleString(
+                                  locale === "pt" ? "pt-BR" : "en-US",
+                                )}
+                              >
+                                {formatAuditTimestamp(log.createdAt, locale)}
+                              </time>
+                            </div>
+                            <p className="mt-1.5 text-xs text-slate-500">
+                              {t.by} {log.admin.name}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ));
+            })()
           )}
         </div>
       )}
@@ -1249,6 +2060,23 @@ export default function AdminDashboard() {
         onConfirm={confirmBookingDialog}
         onCancel={closeBookingDialog}
       />
+
+      <ConfirmDialog
+        open={deleteServiceTarget !== null}
+        title={t.delete}
+        description={t.deleteServiceConfirm}
+        confirmLabel={t.delete}
+        cancelLabel={t.goBack}
+        confirmVariant="danger"
+        onConfirm={confirmDeleteService}
+        onCancel={() => setDeleteServiceTarget(null)}
+      >
+        {deleteServiceTarget && (
+          <p className="mt-2 text-sm font-medium text-slate-800">
+            {deleteServiceTarget.title}
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

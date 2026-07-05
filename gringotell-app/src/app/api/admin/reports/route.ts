@@ -2,7 +2,6 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin } from "@/lib/admin";
-import type { ServiceCategory } from "@prisma/client";
 
 export async function GET(request: NextRequest) {
   try {
@@ -13,15 +12,25 @@ export async function GET(request: NextRequest) {
     const dateFrom = searchParams.get("dateFrom");
     const dateTo = searchParams.get("dateTo");
     const city = searchParams.get("city");
-    const category = searchParams.get("category") as ServiceCategory | null;
+    const categoryFilter = searchParams.get("category");
 
     const createdAt: { gte?: Date; lte?: Date } = {};
     if (dateFrom) createdAt.gte = new Date(dateFrom);
     if (dateTo) createdAt.lte = new Date(dateTo);
 
+    const categoryWhere = categoryFilter
+      ? await prisma.category.findFirst({
+          where: {
+            OR: [{ slug: categoryFilter }, { id: categoryFilter }],
+          },
+        })
+      : null;
+
     const bookingWhere = {
       ...(Object.keys(createdAt).length > 0 ? { createdAt } : {}),
-      ...(category ? { service: { category } } : {}),
+      ...(categoryWhere
+        ? { service: { categoryId: categoryWhere.id } }
+        : {}),
       ...(city ? { specialist: { city } } : {}),
     };
 
@@ -72,18 +81,27 @@ export async function GET(request: NextRequest) {
       serviceIds.length > 0
         ? await prisma.service.findMany({
             where: { id: { in: serviceIds } },
-            select: { id: true, category: true, title: true },
+            select: {
+              id: true,
+              title: true,
+              category: { select: { slug: true, name: true, nameEn: true } },
+            },
           })
         : [];
     const serviceMap = new Map(services.map((s) => [s.id, s]));
 
-    const categoryBreakdown = byCategory.map((g) => ({
-      serviceId: g.serviceId,
-      title: serviceMap.get(g.serviceId)?.title ?? "Unknown",
-      category: serviceMap.get(g.serviceId)?.category ?? "UNKNOWN",
-      count: g._count,
-      revenueCents: g._sum.totalCents ?? 0,
-    }));
+    const categoryBreakdown = byCategory.map((g) => {
+      const service = serviceMap.get(g.serviceId);
+      return {
+        serviceId: g.serviceId,
+        title: service?.title ?? "Unknown",
+        category: service?.category.slug ?? "UNKNOWN",
+        categoryName: service?.category.name ?? "Unknown",
+        categoryNameEn: service?.category.nameEn ?? "Unknown",
+        count: g._count,
+        revenueCents: g._sum.totalCents ?? 0,
+      };
+    });
 
     const specialistIds = byCity.map((g) => g.specialistId);
     const specialists =
@@ -114,7 +132,7 @@ export async function GET(request: NextRequest) {
       byStatus,
       categoryBreakdown,
       cityBreakdown,
-      filters: { dateFrom, dateTo, city, category },
+      filters: { dateFrom, dateTo, city, category: categoryFilter },
     });
   } catch (error) {
     console.error("GET /api/admin/reports failed:", error);

@@ -12,11 +12,13 @@ function isPrismaClientCurrent(client: PrismaClient): boolean {
   const extended = client as PrismaClient & {
     auditLog?: { findMany: unknown };
     payout?: { findMany: unknown };
+    category?: { findMany: unknown };
   };
 
   return (
     typeof extended.auditLog?.findMany === "function" &&
-    typeof extended.payout?.findMany === "function"
+    typeof extended.payout?.findMany === "function" &&
+    typeof extended.category?.findMany === "function"
   );
 }
 

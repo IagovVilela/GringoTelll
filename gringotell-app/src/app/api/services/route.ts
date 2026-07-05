@@ -1,5 +1,4 @@
 import { NextRequest } from "next/server";
-import type { ServiceCategory } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
@@ -7,19 +6,22 @@ import { serviceSchema } from "@/lib/validations";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const category = searchParams.get("category") as ServiceCategory | null;
+  const categorySlug = searchParams.get("category");
   const city = searchParams.get("city") ?? "Rio de Janeiro";
 
   const services = await prisma.service.findMany({
     where: {
       isActive: true,
-      ...(category ? { category } : {}),
+      ...(categorySlug
+        ? { category: { slug: categorySlug, isActive: true } }
+        : {}),
       specialist: {
         verificationStatus: "APPROVED",
         city,
       },
     },
     include: {
+      category: { select: { slug: true, name: true, nameEn: true } },
       specialist: {
         include: {
           user: { select: { name: true } },
@@ -45,10 +47,20 @@ export async function POST(request: NextRequest) {
     return jsonError(parsed.error.issues[0]?.message ?? "Invalid data");
   }
 
+  const category = await prisma.category.findFirst({
+    where: { id: parsed.data.categoryId, isActive: true },
+  });
+  if (!category) {
+    return jsonError("Invalid category");
+  }
+
   const service = await prisma.service.create({
     data: {
       specialistId: user.specialistProfile.id,
       ...parsed.data,
+    },
+    include: {
+      category: { select: { slug: true, name: true, nameEn: true } },
     },
   });
 

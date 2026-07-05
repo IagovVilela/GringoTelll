@@ -62,16 +62,20 @@ export const serviceSchema = z.object({
   titleEn: z.string().min(3),
   description: z.string().min(10),
   descriptionEn: z.string().min(10),
-  category: z.enum([
-    "HEALTH",
-    "BUREAUCRACY",
-    "FOOD",
-    "MOBILITY",
-    "WORK",
-    "EDUCATION",
-  ]),
+  categoryId: z.string().min(1),
   priceCents: z.number().int().min(8000),
   durationMin: z.number().int().min(15),
+});
+
+export const categorySchema = z.object({
+  slug: z
+    .string()
+    .min(2)
+    .regex(/^[A-Z][A-Z0-9_]*$/, "Slug must be uppercase alphanumeric"),
+  name: z.string().min(2),
+  nameEn: z.string().min(2),
+  sortOrder: z.number().int().optional(),
+  isActive: z.boolean().optional(),
 });
 
 export const bookingSchema = z.object({
