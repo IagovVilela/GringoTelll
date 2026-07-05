@@ -2,10 +2,15 @@
   "name": "gringotell-app",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
-    "start": "next start",
+    "build:railway": "prisma generate && next build",
+    "start": "next start -H 0.0.0.0",
+    "railway:release": "prisma db push && npm run db:seed",
     "lint": "eslint",
     "db:push": "prisma db push",
     "db:seed": "npx tsx prisma/seed.ts",
