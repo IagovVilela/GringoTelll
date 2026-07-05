@@ -1,0 +1,100 @@
+import Link from "next/link";
+import { prisma } from "@/lib/prisma";
+import { formatBRL } from "@/lib/config";
+import { getLocale } from "@/lib/locale";
+import { t, pickLocale, categoryLabel } from "@/lib/i18n";
+import { Card, Badge } from "@/components/ui";
+import type { ServiceCategory } from "@prisma/client";
+
+export default async function ServicesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ category?: string }>;
+}) {
+  const locale = await getLocale();
+  const strings = t(locale);
+  const { category } = await searchParams;
+
+  const services = await prisma.service.findMany({
+    where: {
+      isActive: true,
+      ...(category ? { category: category as ServiceCategory } : {}),
+      specialist: {
+        verificationStatus: "APPROVED",
+        city: "Rio de Janeiro",
+      },
+    },
+    include: {
+      specialist: {
+        include: { user: { select: { name: true } } },
+      },
+    },
+    orderBy: locale === "pt" ? { title: "asc" } : { titleEn: "asc" },
+  });
+
+  const categories = ["HEALTH", "BUREAUCRACY"] as const;
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-12">
+      <h1 className="text-3xl font-bold">{strings.services.title}</h1>
+      <p className="mt-2 text-slate-600">{strings.services.subtitle}</p>
+
+      <div className="mt-6 flex flex-wrap gap-2">
+        <Link
+          href="/services"
+          className={`rounded-full px-4 py-1.5 text-sm font-medium ${
+            !category
+              ? "bg-emerald-600 text-white"
+              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+          }`}
+        >
+          {strings.services.all}
+        </Link>
+        {categories.map((cat) => (
+          <Link
+            key={cat}
+            href={`/services?category=${cat}`}
+            className={`rounded-full px-4 py-1.5 text-sm font-medium ${
+              category === cat
+                ? "bg-emerald-600 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            {categoryLabel(locale, cat)}
+          </Link>
+        ))}
+      </div>
+
+      <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {services.map((service) => (
+          <Link key={service.id} href={`/services/${service.id}`}>
+            <Card className="h-full transition hover:border-emerald-300 hover:shadow-md">
+              <Badge variant="success">
+                {categoryLabel(locale, service.category)}
+              </Badge>
+              <h2 className="mt-3 font-semibold text-slate-900">
+                {pickLocale(locale, service.title, service.titleEn)}
+              </h2>
+              <p className="mt-2 line-clamp-2 text-sm text-slate-600">
+                {pickLocale(locale, service.description, service.descriptionEn)}
+              </p>
+              <div className="mt-4 flex items-center justify-between text-sm">
+                <span className="text-slate-500">
+                  {service.specialist.user.name} · ★{" "}
+                  {service.specialist.ratingAvg.toFixed(1)}
+                </span>
+                <span className="font-semibold text-emerald-700">
+                  {formatBRL(service.priceCents)}
+                </span>
+              </div>
+            </Card>
+          </Link>
+        ))}
+      </div>
+
+      {services.length === 0 && (
+        <p className="mt-8 text-center text-slate-500">{strings.services.empty}</p>
+      )}
+    </div>
+  );
+}

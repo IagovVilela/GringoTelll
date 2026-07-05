@@ -1,0 +1,1254 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useLocale } from "@/components/LocaleProvider";
+import { Badge, Card, ConfirmDialog } from "@/components/ui";
+import { whatsappUrl } from "@/lib/phone";
+import { formatPhoneBR } from "@/lib/format-input";
+
+type BookingDialog =
+  | { type: "cancel"; bookingId: string; serviceTitle: string }
+  | { type: "open-dispute"; bookingId: string; serviceTitle: string }
+  | { type: "resolve-dispute"; bookingId: string; serviceTitle: string };
+
+const CANCELLABLE_STATUSES = new Set(["PENDING", "CONFIRMED", "IN_PROGRESS"]);
+
+type Tab =
+  | "overview"
+  | "specialists"
+  | "bookings"
+  | "users"
+  | "playbooks"
+  | "services"
+  | "reports"
+  | "payouts"
+  | "audit";
+
+type Stats = {
+  users: number;
+  specialists: number;
+  bookings: number;
+  revenue: { _sum: { totalCents: number | null } };
+};
+
+type Specialist = {
+  id: string;
+  bio: string;
+  languages: string;
+  categories: string;
+  city: string;
+  verificationStatus: string;
+  idDocumentUrl: string | null;
+  videoIntroUrl: string | null;
+  user: { id: string; name: string; email: string; phone: string | null };
+  services: { id: string; title: string; isActive: boolean }[];
+  _count: { bookings: number };
+};
+
+type Booking = {
+  id: string;
+  scheduledAt: string;
+  status: string;
+  paymentStatus: string;
+  disputeStatus: string;
+  disputeNotes: string | null;
+  adminNotes: string | null;
+  totalCents: number;
+  client: { id: string; name: string; email: string };
+  specialist: { user: { name: string; email: string } };
+  service: { title: string; category: string };
+};
+
+type AppUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  nationality: string | null;
+  phone: string | null;
+  isBanned: boolean;
+  banReason: string | null;
+  createdAt: string;
+  specialistProfile: { verificationStatus: string; city: string } | null;
+};
+
+type Playbook = {
+  id: string;
+  slug: string;
+  title: string;
+  titleEn: string;
+  category: string;
+  published: boolean;
+  estMinutes: number;
+  city: string;
+};
+
+type Service = {
+  id: string;
+  title: string;
+  titleEn: string;
+  category: string;
+  priceCents: number;
+  isActive: boolean;
+  specialist: { user: { name: string; email: string } };
+  _count: { bookings: number };
+};
+
+type Payout = {
+  id: string;
+  amountCents: number;
+  status: string;
+  notes: string | null;
+  paidAt: string | null;
+  createdAt: string;
+  specialist: { user: { name: string; email: string } };
+  booking: {
+    id: string;
+    service: { title: string };
+  } | null;
+};
+
+type AuditLog = {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  details: string | null;
+  createdAt: string;
+  admin: { name: string; email: string };
+};
+
+async function apiFetch<T>(url: string, init?: RequestInit): Promise<T | null> {
+  const res = await fetch(url, init);
+  if (res.status === 401) return null;
+
+  const text = await res.text();
+  if (!text) {
+    console.error(`API ${url} returned empty response (${res.status})`);
+    return null;
+  }
+
+  try {
+    const data = JSON.parse(text) as T & { error?: string };
+    if (!res.ok) {
+      console.error(`API ${url} error:`, data.error ?? res.status);
+      return null;
+    }
+    return data;
+  } catch {
+    console.error(`API ${url} returned invalid JSON (${res.status})`);
+    return null;
+  }
+}
+
+function formatBRL(cents: number) {
+  return `R$ ${(cents / 100).toFixed(2)}`;
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const variant =
+    status === "APPROVED" || status === "COMPLETED" || status === "PAID"
+      ? "success"
+      : status === "PENDING" || status === "OPEN"
+        ? "warning"
+        : "default";
+  return <Badge variant={variant}>{status}</Badge>;
+}
+
+function SpecialistContactLinks({
+  phone,
+  idDocumentUrl,
+  videoIntroUrl,
+  labels,
+}: {
+  phone: string | null;
+  idDocumentUrl: string | null;
+  videoIntroUrl: string | null;
+  labels: {
+    contactWhatsApp: string;
+    noPhone: string;
+    viewIdDoc: string;
+    noIdDoc: string;
+    viewVideo: string;
+    noVideo: string;
+  };
+}) {
+  const wa = phone ? whatsappUrl(phone) : "";
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+      {phone && wa ? (
+        <a
+          href={wa}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-emerald-600 underline"
+        >
+          {labels.contactWhatsApp}: {formatPhoneBR(phone)}
+        </a>
+      ) : (
+        <span className="text-slate-400">{labels.noPhone}</span>
+      )}
+      {idDocumentUrl ? (
+        <a
+          href={idDocumentUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-emerald-600 underline"
+        >
+          {labels.viewIdDoc}
+        </a>
+      ) : (
+        <span className="text-slate-400">{labels.noIdDoc}</span>
+      )}
+      {videoIntroUrl ? (
+        <a
+          href={videoIntroUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-emerald-600 underline"
+        >
+          {labels.viewVideo}
+        </a>
+      ) : (
+        <span className="text-slate-400">{labels.noVideo}</span>
+      )}
+    </div>
+  );
+}
+
+export default function AdminDashboard() {
+  const router = useRouter();
+  const { strings } = useLocale();
+  const t = strings.admin;
+
+  const [tab, setTab] = useState<Tab>("overview");
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [pending, setPending] = useState<Specialist[]>([]);
+  const [specialists, setSpecialists] = useState<Specialist[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [users, setUsers] = useState<AppUser[]>([]);
+  const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
+  const [services, setServices] = useState<Service[]>([]);
+  const [payouts, setPayouts] = useState<Payout[]>([]);
+  const [pendingPayouts, setPendingPayouts] = useState<
+    {
+      bookingId: string;
+      specialistName: string;
+      serviceTitle: string;
+      payoutCents: number;
+    }[]
+  >([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [report, setReport] = useState<{
+    summary: {
+      totalBookings: number;
+      completedBookings: number;
+      cancelledBookings: number;
+      openDisputes: number;
+      revenueCents: number;
+      platformFeeCents: number;
+    };
+    byStatus: { status: string; _count: number }[];
+    categoryBreakdown: {
+      title: string;
+      category: string;
+      count: number;
+      revenueCents: number;
+    }[];
+    cityBreakdown: { city: string; specialistName: string; count: number }[];
+  } | null>(null);
+
+  const [specialistFilter, setSpecialistFilter] = useState("");
+  const [bookingFilter, setBookingFilter] = useState({ status: "", dispute: "" });
+  const [reportFilters, setReportFilters] = useState({
+    dateFrom: "",
+    dateTo: "",
+    city: "",
+    category: "",
+  });
+  const [editingPlaybook, setEditingPlaybook] = useState<Playbook | null>(null);
+  const [newPlaybook, setNewPlaybook] = useState(false);
+  const [bookingDialog, setBookingDialog] = useState<BookingDialog | null>(null);
+  const [disputeNotesInput, setDisputeNotesInput] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "overview", label: t.tabOverview },
+    { id: "specialists", label: t.tabSpecialists },
+    { id: "bookings", label: t.tabBookings },
+    { id: "users", label: t.tabUsers },
+    { id: "playbooks", label: t.tabPlaybooks },
+    { id: "services", label: t.tabServices },
+    { id: "reports", label: t.tabReports },
+    { id: "payouts", label: t.tabPayouts },
+    { id: "audit", label: t.tabAudit },
+  ];
+
+  const loadOverview = useCallback(async () => {
+    const data = await apiFetch<{
+      pendingSpecialists: Specialist[];
+      stats: Stats;
+    }>("/api/admin");
+    if (!data) {
+      router.push("/login");
+      return;
+    }
+    setPending(data.pendingSpecialists);
+    setStats(data.stats);
+    setLoading(false);
+  }, [router]);
+
+  const loadSpecialists = useCallback(async () => {
+    const q = specialistFilter ? `?status=${specialistFilter}` : "";
+    const data = await apiFetch<{ specialists: Specialist[] }>(
+      `/api/admin/specialists${q}`,
+    );
+    if (data) setSpecialists(data.specialists);
+  }, [specialistFilter]);
+
+  const loadBookings = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (bookingFilter.status) params.set("status", bookingFilter.status);
+    if (bookingFilter.dispute) params.set("disputeStatus", bookingFilter.dispute);
+    const q = params.toString() ? `?${params}` : "";
+    const data = await apiFetch<{ bookings: Booking[] }>(
+      `/api/admin/bookings${q}`,
+    );
+    if (data) setBookings(data.bookings);
+  }, [bookingFilter]);
+
+  const loadUsers = useCallback(async () => {
+    const data = await apiFetch<{ users: AppUser[] }>("/api/admin/users");
+    if (data) setUsers(data.users);
+  }, []);
+
+  const loadPlaybooks = useCallback(async () => {
+    const data = await apiFetch<{ playbooks: Playbook[] }>("/api/admin/playbooks");
+    if (data) setPlaybooks(data.playbooks);
+  }, []);
+
+  const loadServices = useCallback(async () => {
+    const data = await apiFetch<{ services: Service[] }>("/api/admin/services");
+    if (data) setServices(data.services);
+  }, []);
+
+  const loadReports = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (reportFilters.dateFrom) params.set("dateFrom", reportFilters.dateFrom);
+    if (reportFilters.dateTo) params.set("dateTo", reportFilters.dateTo);
+    if (reportFilters.city) params.set("city", reportFilters.city);
+    if (reportFilters.category) params.set("category", reportFilters.category);
+    const data = await apiFetch<typeof report>(
+      `/api/admin/reports?${params}`,
+    );
+    if (data) setReport(data);
+  }, [reportFilters]);
+
+  const loadPayouts = useCallback(async () => {
+    const data = await apiFetch<{
+      payouts: Payout[];
+      pendingPayouts: typeof pendingPayouts;
+    }>("/api/admin/payouts");
+    if (data) {
+      setPayouts(data.payouts);
+      setPendingPayouts(data.pendingPayouts);
+    }
+  }, []);
+
+  const loadAudit = useCallback(async () => {
+    const data = await apiFetch<{ logs: AuditLog[] }>("/api/admin/audit?limit=100");
+    if (data) setAuditLogs(data.logs);
+  }, []);
+
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    if (tab === "specialists") loadSpecialists();
+    if (tab === "bookings") loadBookings();
+    if (tab === "users") loadUsers();
+    if (tab === "playbooks") loadPlaybooks();
+    if (tab === "services") loadServices();
+    if (tab === "reports") loadReports();
+    if (tab === "payouts") loadPayouts();
+    if (tab === "audit") loadAudit();
+  }, [
+    tab,
+    loadSpecialists,
+    loadBookings,
+    loadUsers,
+    loadPlaybooks,
+    loadServices,
+    loadReports,
+    loadPayouts,
+    loadAudit,
+  ]);
+
+  async function patchBooking(
+    bookingId: string,
+    body: Record<string, unknown>,
+  ): Promise<boolean> {
+    const res = await fetch("/api/admin/bookings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bookingId, ...body }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setActionError((data as { error?: string }).error ?? t.actionFailed);
+      return false;
+    }
+    await loadBookings();
+    return true;
+  }
+
+  function closeBookingDialog() {
+    setBookingDialog(null);
+    setDisputeNotesInput("");
+    setActionError("");
+  }
+
+  async function confirmBookingDialog() {
+    if (!bookingDialog) return;
+
+    if (bookingDialog.type === "cancel") {
+      const ok = await patchBooking(bookingDialog.bookingId, {
+        status: "CANCELLED",
+      });
+      if (ok) closeBookingDialog();
+      return;
+    }
+
+    if (bookingDialog.type === "open-dispute") {
+      const notes = disputeNotesInput.trim();
+      if (!notes) {
+        setActionError(t.disputeNotesRequired);
+        return;
+      }
+      const ok = await patchBooking(bookingDialog.bookingId, {
+        disputeStatus: "OPEN",
+        disputeNotes: notes,
+      });
+      if (ok) closeBookingDialog();
+      return;
+    }
+
+    if (bookingDialog.type === "resolve-dispute") {
+      const ok = await patchBooking(bookingDialog.bookingId, {
+        disputeStatus: "RESOLVED",
+      });
+      if (ok) closeBookingDialog();
+    }
+  }
+
+  async function updateSpecialistStatus(id: string, status: "APPROVED" | "REJECTED") {
+    await fetch("/api/admin/specialists", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ specialistId: id, status }),
+    });
+    loadOverview();
+    loadSpecialists();
+  }
+
+  async function banUser(id: string, isBanned: boolean) {
+    const banReason = isBanned
+      ? prompt(t.banReasonPrompt) ?? t.banDefaultReason
+      : undefined;
+    await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: id, isBanned, banReason }),
+    });
+    loadUsers();
+  }
+
+  async function resetPassword(id: string) {
+    const newPassword = prompt(t.resetPasswordPrompt);
+    if (!newPassword) return;
+    await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: id, newPassword }),
+    });
+    alert(t.passwordResetDone);
+  }
+
+  async function toggleService(id: string, isActive: boolean) {
+    await fetch("/api/admin/services", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ serviceId: id, isActive }),
+    });
+    loadServices();
+  }
+
+  async function createPayout(bookingId: string) {
+    await fetch("/api/admin/payouts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bookingId }),
+    });
+    loadPayouts();
+  }
+
+  async function markPayoutPaid(id: string) {
+    await fetch("/api/admin/payouts", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payoutId: id, status: "PAID" }),
+    });
+    loadPayouts();
+  }
+
+  async function savePlaybook(form: FormData, id?: string) {
+    const payload = {
+      slug: form.get("slug") as string,
+      title: form.get("title") as string,
+      titleEn: form.get("titleEn") as string,
+      summary: form.get("summary") as string,
+      summaryEn: form.get("summaryEn") as string,
+      category: form.get("category") as string,
+      content: form.get("content") as string,
+      contentEn: form.get("contentEn") as string,
+      estMinutes: parseInt(form.get("estMinutes") as string, 10) || 30,
+      city: form.get("city") as string,
+      published: form.get("published") === "on",
+      ...(id ? { id } : {}),
+    };
+
+    await fetch("/api/admin/playbooks", {
+      method: id ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    setEditingPlaybook(null);
+    setNewPlaybook(false);
+    loadPlaybooks();
+  }
+
+  async function deletePlaybook(id: string) {
+    if (!confirm(t.deleteConfirm)) return;
+    await fetch(`/api/admin/playbooks?id=${id}`, { method: "DELETE" });
+    loadPlaybooks();
+  }
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-12 text-center text-slate-500">
+        {t.loading}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8">
+      <h1 className="text-3xl font-bold">{t.title}</h1>
+
+      <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-200 pb-4">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            onClick={() => setTab(item.id)}
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+              tab === item.id
+                ? "bg-emerald-600 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "overview" && stats && (
+        <div className="mt-6 space-y-8">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            {[
+              { label: t.users, value: stats.users },
+              { label: t.specialists, value: stats.specialists },
+              { label: t.bookings, value: stats.bookings },
+              {
+                label: t.revenue,
+                value: formatBRL(stats.revenue._sum.totalCents ?? 0),
+              },
+            ].map((item) => (
+              <Card key={item.label} className="p-4">
+                <p className="text-2xl font-bold text-emerald-600">{item.value}</p>
+                <p className="text-sm text-slate-600">{item.label}</p>
+              </Card>
+            ))}
+          </div>
+
+          <section>
+            <h2 className="text-xl font-semibold">{t.pending}</h2>
+            {pending.length === 0 ? (
+              <p className="mt-4 text-slate-500">{t.noPending}</p>
+            ) : (
+              <div className="mt-4 space-y-4">
+                {pending.map((sp) => (
+                  <Card key={sp.id}>
+                    <p className="font-semibold">{sp.user.name}</p>
+                    <p className="text-sm text-slate-600">{sp.user.email}</p>
+                    <p className="mt-2 text-sm">{sp.bio}</p>
+                    <SpecialistContactLinks
+                      phone={sp.user.phone}
+                      idDocumentUrl={sp.idDocumentUrl}
+                      videoIntroUrl={sp.videoIntroUrl}
+                      labels={{
+                        contactWhatsApp: t.contactWhatsApp,
+                        noPhone: t.noPhone,
+                        viewIdDoc: t.viewIdDoc,
+                        noIdDoc: t.noIdDoc,
+                        viewVideo: t.viewVideo,
+                        noVideo: t.noVideo,
+                      }}
+                    />
+                    <div className="mt-4 flex gap-2">
+                      <button
+                        onClick={() => updateSpecialistStatus(sp.id, "APPROVED")}
+                        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-700"
+                      >
+                        {t.approve}
+                      </button>
+                      <button
+                        onClick={() => updateSpecialistStatus(sp.id, "REJECTED")}
+                        className="rounded-lg border border-red-200 px-4 py-2 text-sm text-red-600 hover:bg-red-50"
+                      >
+                        {t.reject}
+                      </button>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === "specialists" && (
+        <div className="mt-6 space-y-4">
+          <select
+            value={specialistFilter}
+            onChange={(e) => setSpecialistFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+          >
+            <option value="">{t.allStatuses}</option>
+            <option value="PENDING">PENDING</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="REJECTED">REJECTED</option>
+          </select>
+
+          {specialists.map((sp) => (
+            <Card key={sp.id}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="font-semibold">{sp.user.name}</p>
+                  <p className="text-sm text-slate-600">{sp.user.email}</p>
+                  <p className="mt-1 text-sm">
+                    {sp.city} · {sp.languages} · {sp.categories}
+                  </p>
+                  <p className="mt-2 text-sm text-slate-700">{sp.bio}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {sp._count.bookings} {t.bookings.toLowerCase()} ·{" "}
+                    {sp.services.length} {t.servicesCount}
+                  </p>
+                </div>
+                <StatusBadge status={sp.verificationStatus} />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-3">
+                <SpecialistContactLinks
+                  phone={sp.user.phone}
+                  idDocumentUrl={sp.idDocumentUrl}
+                  videoIntroUrl={sp.videoIntroUrl}
+                  labels={{
+                    contactWhatsApp: t.contactWhatsApp,
+                    noPhone: t.noPhone,
+                    viewIdDoc: t.viewIdDoc,
+                    noIdDoc: t.noIdDoc,
+                    viewVideo: t.viewVideo,
+                    noVideo: t.noVideo,
+                  }}
+                />
+              </div>
+              {sp.verificationStatus === "PENDING" && (
+                <div className="mt-4 flex gap-2">
+                  <button
+                    onClick={() => updateSpecialistStatus(sp.id, "APPROVED")}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white"
+                  >
+                    {t.approve}
+                  </button>
+                  <button
+                    onClick={() => updateSpecialistStatus(sp.id, "REJECTED")}
+                    className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600"
+                  >
+                    {t.reject}
+                  </button>
+                </div>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {tab === "bookings" && (
+        <div className="mt-6 space-y-4">
+          <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            {t.disputeHelp}
+          </p>
+
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={bookingFilter.status}
+              onChange={(e) =>
+                setBookingFilter((f) => ({ ...f, status: e.target.value }))
+              }
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="">{t.allStatuses}</option>
+              {["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"].map(
+                (s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ),
+              )}
+            </select>
+            <select
+              value={bookingFilter.dispute}
+              onChange={(e) =>
+                setBookingFilter((f) => ({ ...f, dispute: e.target.value }))
+              }
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="">{t.allDisputes}</option>
+              <option value="OPEN">OPEN</option>
+              <option value="RESOLVED">RESOLVED</option>
+              <option value="NONE">NONE</option>
+            </select>
+          </div>
+
+          {bookings.length === 0 ? (
+            <p className="text-slate-500">{t.noBookings}</p>
+          ) : (
+            bookings.map((b) => (
+              <Card key={b.id}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">{b.service.title}</p>
+                    <p className="text-sm text-slate-600">
+                      {b.client.name} → {b.specialist.user.name}
+                    </p>
+                    <p className="text-sm text-slate-500">
+                      {new Date(b.scheduledAt).toLocaleString()} ·{" "}
+                      {formatBRL(b.totalCents)}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <StatusBadge status={b.status} />
+                    {b.disputeStatus !== "NONE" && (
+                      <Badge variant="warning">{b.disputeStatus}</Badge>
+                    )}
+                  </div>
+                </div>
+                {b.disputeNotes && (
+                  <p className="mt-2 text-sm text-amber-800">
+                    {t.disputeNotes}: {b.disputeNotes}
+                  </p>
+                )}
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {CANCELLABLE_STATUSES.has(b.status) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBookingDialog({
+                          type: "cancel",
+                          bookingId: b.id,
+                          serviceTitle: b.service.title,
+                        })
+                      }
+                      className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50"
+                    >
+                      {t.cancelBooking}
+                    </button>
+                  )}
+                  {b.disputeStatus === "OPEN" ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBookingDialog({
+                          type: "resolve-dispute",
+                          bookingId: b.id,
+                          serviceTitle: b.service.title,
+                        })
+                      }
+                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white hover:bg-emerald-700"
+                    >
+                      {t.resolveDispute}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDisputeNotesInput(b.disputeNotes ?? "");
+                        setBookingDialog({
+                          type: "open-dispute",
+                          bookingId: b.id,
+                          serviceTitle: b.service.title,
+                        });
+                      }}
+                      className="rounded-lg border border-amber-200 px-3 py-1.5 text-sm text-amber-700 hover:bg-amber-50"
+                    >
+                      {t.openDispute}
+                    </button>
+                  )}
+                </div>
+              </Card>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === "users" && (
+        <div className="mt-6 space-y-3">
+          {users.map((u) => (
+            <Card key={u.id} className="p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold">
+                    {u.name}{" "}
+                    {u.isBanned && (
+                      <Badge variant="warning">{t.banned}</Badge>
+                    )}
+                  </p>
+                  <p className="text-sm text-slate-600">
+                    {u.email} · {u.role}
+                  </p>
+                  {u.banReason && (
+                    <p className="text-xs text-red-600">{u.banReason}</p>
+                  )}
+                </div>
+                {u.role !== "ADMIN" && (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => banUser(u.id, !u.isBanned)}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                    >
+                      {u.isBanned ? t.unban : t.ban}
+                    </button>
+                    <button
+                      onClick={() => resetPassword(u.id)}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                    >
+                      {t.resetPassword}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {tab === "playbooks" && (
+        <div className="mt-6 space-y-4">
+          <button
+            onClick={() => {
+              setNewPlaybook(true);
+              setEditingPlaybook(null);
+            }}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+          >
+            {t.newPlaybook}
+          </button>
+
+          {(newPlaybook || editingPlaybook) && (
+            <Card>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  savePlaybook(
+                    new FormData(e.currentTarget),
+                    editingPlaybook?.id,
+                  );
+                }}
+                className="space-y-3"
+              >
+                <div className="grid gap-3 md:grid-cols-2">
+                  <input name="slug" placeholder="slug" defaultValue={editingPlaybook?.slug} required className="rounded border px-3 py-2 text-sm" />
+                  <select name="category" defaultValue={editingPlaybook?.category ?? "HEALTH"} className="rounded border px-3 py-2 text-sm">
+                    {["HEALTH", "BUREAUCRACY", "FOOD", "MOBILITY", "WORK", "EDUCATION"].map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                  <input name="title" placeholder={t.titlePt} defaultValue={editingPlaybook?.title} required className="rounded border px-3 py-2 text-sm" />
+                  <input name="titleEn" placeholder={t.titleEn} defaultValue={editingPlaybook?.titleEn} required className="rounded border px-3 py-2 text-sm" />
+                  <input name="summary" placeholder={t.summaryPt} className="rounded border px-3 py-2 text-sm" />
+                  <input name="summaryEn" placeholder={t.summaryEn} className="rounded border px-3 py-2 text-sm" />
+                  <input name="city" defaultValue={editingPlaybook?.city ?? "Rio de Janeiro"} className="rounded border px-3 py-2 text-sm" />
+                  <input name="estMinutes" type="number" defaultValue={editingPlaybook?.estMinutes ?? 30} className="rounded border px-3 py-2 text-sm" />
+                </div>
+                <textarea name="content" placeholder={t.contentPt} rows={3} className="w-full rounded border px-3 py-2 text-sm" />
+                <textarea name="contentEn" placeholder={t.contentEn} rows={3} className="w-full rounded border px-3 py-2 text-sm" />
+                <label className="flex items-center gap-2 text-sm">
+                  <input name="published" type="checkbox" defaultChecked={editingPlaybook?.published ?? true} />
+                  {t.published}
+                </label>
+                <div className="flex gap-2">
+                  <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white">
+                    {t.save}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewPlaybook(false);
+                      setEditingPlaybook(null);
+                    }}
+                    className="rounded-lg border px-4 py-2 text-sm"
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
+              </form>
+            </Card>
+          )}
+
+          {playbooks.map((pb) => (
+            <Card key={pb.id} className="p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold">{pb.title}</p>
+                  <p className="text-sm text-slate-600">
+                    {pb.slug} · {pb.category} · {pb.estMinutes} min
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {!pb.published && <Badge variant="warning">{t.draft}</Badge>}
+                  <button
+                    onClick={() => {
+                      setEditingPlaybook(pb);
+                      setNewPlaybook(false);
+                    }}
+                    className="text-sm text-emerald-600"
+                  >
+                    {t.edit}
+                  </button>
+                  <button
+                    onClick={() => deletePlaybook(pb.id)}
+                    className="text-sm text-red-600"
+                  >
+                    {t.delete}
+                  </button>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {tab === "services" && (
+        <div className="mt-6 space-y-3">
+          {services.map((svc) => (
+            <Card key={svc.id} className="p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold">{svc.title}</p>
+                  <p className="text-sm text-slate-600">
+                    {svc.specialist.user.name} · {formatBRL(svc.priceCents)} ·{" "}
+                    {svc._count.bookings} {t.bookings.toLowerCase()}
+                  </p>
+                </div>
+                <button
+                  onClick={() => toggleService(svc.id, !svc.isActive)}
+                  className={`rounded-lg px-3 py-1.5 text-sm ${
+                    svc.isActive
+                      ? "border border-red-200 text-red-600"
+                      : "bg-emerald-600 text-white"
+                  }`}
+                >
+                  {svc.isActive ? t.deactivate : t.activate}
+                </button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {tab === "reports" && (
+        <div className="mt-6 space-y-6">
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="date"
+              value={reportFilters.dateFrom}
+              onChange={(e) =>
+                setReportFilters((f) => ({ ...f, dateFrom: e.target.value }))
+              }
+              className="rounded border px-3 py-2 text-sm"
+            />
+            <input
+              type="date"
+              value={reportFilters.dateTo}
+              onChange={(e) =>
+                setReportFilters((f) => ({ ...f, dateTo: e.target.value }))
+              }
+              className="rounded border px-3 py-2 text-sm"
+            />
+            <input
+              placeholder={t.cityFilter}
+              value={reportFilters.city}
+              onChange={(e) =>
+                setReportFilters((f) => ({ ...f, city: e.target.value }))
+              }
+              className="rounded border px-3 py-2 text-sm"
+            />
+            <select
+              value={reportFilters.category}
+              onChange={(e) =>
+                setReportFilters((f) => ({ ...f, category: e.target.value }))
+              }
+              className="rounded border px-3 py-2 text-sm"
+            >
+              <option value="">{t.allCategories}</option>
+              {["HEALTH", "BUREAUCRACY", "FOOD", "MOBILITY", "WORK", "EDUCATION"].map(
+                (c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ),
+              )}
+            </select>
+            <button
+              onClick={loadReports}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+            >
+              {t.applyFilters}
+            </button>
+          </div>
+
+          {report && (
+            <>
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+                {[
+                  { label: t.totalBookings, value: report.summary.totalBookings },
+                  { label: t.completed, value: report.summary.completedBookings },
+                  { label: t.cancelled, value: report.summary.cancelledBookings },
+                  { label: t.openDisputes, value: report.summary.openDisputes },
+                  {
+                    label: t.revenue,
+                    value: formatBRL(report.summary.revenueCents),
+                  },
+                  {
+                    label: t.platformFee,
+                    value: formatBRL(report.summary.platformFeeCents),
+                  },
+                ].map((item) => (
+                  <Card key={item.label} className="p-4">
+                    <p className="text-xl font-bold text-emerald-600">{item.value}</p>
+                    <p className="text-sm text-slate-600">{item.label}</p>
+                  </Card>
+                ))}
+              </div>
+
+              <section>
+                <h3 className="font-semibold">{t.byCategory}</h3>
+                <div className="mt-2 space-y-2">
+                  {report.categoryBreakdown.map((row) => (
+                    <div
+                      key={row.title}
+                      className="flex justify-between rounded-lg bg-slate-50 px-4 py-2 text-sm"
+                    >
+                      <span>
+                        {row.title} ({row.category})
+                      </span>
+                      <span>
+                        {row.count} · {formatBRL(row.revenueCents)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section>
+                <h3 className="font-semibold">{t.byCity}</h3>
+                <div className="mt-2 space-y-2">
+                  {report.cityBreakdown.map((row) => (
+                    <div
+                      key={`${row.city}-${row.specialistName}`}
+                      className="flex justify-between rounded-lg bg-slate-50 px-4 py-2 text-sm"
+                    >
+                      <span>
+                        {row.city} — {row.specialistName}
+                      </span>
+                      <span>{row.count}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+      )}
+
+      {tab === "payouts" && (
+        <div className="mt-6 space-y-6">
+          {pendingPayouts.length > 0 && (
+            <section>
+              <h3 className="font-semibold">{t.pendingPayouts}</h3>
+              <div className="mt-3 space-y-2">
+                {pendingPayouts.map((p) => (
+                  <Card key={p.bookingId} className="p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-medium">{p.serviceTitle}</p>
+                        <p className="text-sm text-slate-600">
+                          {p.specialistName} · {formatBRL(p.payoutCents)} (80%)
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => createPayout(p.bookingId)}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white"
+                      >
+                        {t.createPayout}
+                      </button>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section>
+            <h3 className="font-semibold">{t.payoutHistory}</h3>
+            <div className="mt-3 space-y-2">
+              {payouts.length === 0 ? (
+                <p className="text-slate-500">{t.noPayouts}</p>
+              ) : (
+                payouts.map((p) => (
+                  <Card key={p.id} className="p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-medium">
+                          {p.specialist.user.name} — {formatBRL(p.amountCents)}
+                        </p>
+                        <p className="text-sm text-slate-600">
+                          {p.booking?.service.title ?? t.manualPayout}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={p.status} />
+                        {p.status === "PENDING" && (
+                          <button
+                            onClick={() => markPayoutPaid(p.id)}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white"
+                          >
+                            {t.markPaid}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === "audit" && (
+        <div className="mt-6 space-y-2">
+          {auditLogs.length === 0 ? (
+            <p className="text-slate-500">{t.noAuditLogs}</p>
+          ) : (
+            auditLogs.map((log) => (
+              <div
+                key={log.id}
+                className="rounded-lg border border-slate-100 bg-white px-4 py-3 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">{log.action}</span>
+                  <span className="text-xs text-slate-500">
+                    {new Date(log.createdAt).toLocaleString()}
+                  </span>
+                </div>
+                <p className="text-slate-600">
+                  {log.entityType} · {log.entityId.slice(0, 8)}…
+                </p>
+                <p className="text-xs text-slate-500">
+                  {t.by} {log.admin.name}
+                </p>
+                {log.details && (
+                  <pre className="mt-1 overflow-x-auto text-xs text-slate-400">
+                    {log.details}
+                  </pre>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={bookingDialog?.type === "cancel"}
+        title={t.confirmCancelTitle}
+        description={t.confirmCancelDesc}
+        confirmLabel={t.confirm}
+        cancelLabel={t.goBack}
+        confirmVariant="danger"
+        onConfirm={confirmBookingDialog}
+        onCancel={closeBookingDialog}
+      >
+        {bookingDialog?.type === "cancel" && (
+          <p className="mt-2 text-sm font-medium text-slate-800">
+            {bookingDialog.serviceTitle}
+          </p>
+        )}
+        {actionError && (
+          <p className="mt-2 text-sm text-red-600">{actionError}</p>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={bookingDialog?.type === "open-dispute"}
+        title={t.openDisputeTitle}
+        description={t.disputeHelp}
+        confirmLabel={t.openDispute}
+        cancelLabel={t.goBack}
+        onConfirm={confirmBookingDialog}
+        onCancel={closeBookingDialog}
+      >
+        <label className="block text-sm font-medium text-slate-700">
+          {t.disputeNotes}
+          <textarea
+            value={disputeNotesInput}
+            onChange={(e) => {
+              setDisputeNotesInput(e.target.value);
+              setActionError("");
+            }}
+            rows={4}
+            placeholder={t.disputeNotesPlaceholder}
+            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+          />
+        </label>
+        {actionError && (
+          <p className="mt-2 text-sm text-red-600">{actionError}</p>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={bookingDialog?.type === "resolve-dispute"}
+        title={t.confirmResolveTitle}
+        description={t.confirmResolveDesc}
+        confirmLabel={t.resolveDispute}
+        cancelLabel={t.goBack}
+        onConfirm={confirmBookingDialog}
+        onCancel={closeBookingDialog}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,116 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
+import { getLocale } from "@/lib/locale";
+import { formatBRL } from "@/lib/config";
+import { t, pickLocale, categoryLabel } from "@/lib/i18n";
+import { Card, Badge } from "@/components/ui";
+import { BookingForm } from "@/components/BookingForm";
+import { Disclaimer } from "@/components/Disclaimer";
+
+export default async function ServiceDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const user = await getCurrentUser();
+  const locale = await getLocale();
+  const strings = t(locale);
+
+  const service = await prisma.service.findUnique({
+    where: { id },
+    include: {
+      specialist: {
+        include: { user: { select: { name: true } } },
+      },
+    },
+  });
+
+  if (!service) notFound();
+
+  const title = pickLocale(locale, service.title, service.titleEn);
+  const description = pickLocale(
+    locale,
+    service.description,
+    service.descriptionEn,
+  );
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-12">
+      <Link href="/services" className="text-sm text-emerald-600 hover:underline">
+        ← {strings.services.back}
+      </Link>
+
+      <div className="mt-6 grid gap-8 lg:grid-cols-2">
+        <div>
+          <Badge variant="success">
+            {categoryLabel(locale, service.category)}
+          </Badge>
+          <h1 className="mt-3 text-3xl font-bold">{title}</h1>
+          <p className="mt-4 text-slate-600">{description}</p>
+
+          <div className="mt-4">
+            <Disclaimer category={service.category} locale={locale} />
+          </div>
+
+          <Card className="mt-6">
+            <h2 className="font-semibold">{strings.services.yourSpecialist}</h2>
+            <p className="mt-2 text-lg">{service.specialist.user.name}</p>
+            <p className="mt-1 text-sm text-slate-600">
+              ★ {service.specialist.ratingAvg.toFixed(1)} (
+              {service.specialist.ratingCount} {strings.services.reviews}) ·{" "}
+              {service.specialist.languages}
+            </p>
+            <p className="mt-3 text-sm text-slate-600">{service.specialist.bio}</p>
+          </Card>
+
+          <div className="mt-4 flex gap-4 text-sm text-slate-600">
+            <span>
+              {service.durationMin} {strings.services.minutes}
+            </span>
+            <span className="font-semibold text-emerald-700">
+              {formatBRL(service.priceCents)}
+            </span>
+          </div>
+        </div>
+
+        <Card>
+          <h2 className="text-lg font-semibold">{strings.services.bookTitle}</h2>
+          {!user ? (
+            <div className="mt-4">
+              <p className="text-sm text-slate-600">{strings.services.loginToBook}</p>
+              <Link
+                href="/login"
+                className="mt-4 inline-block rounded-lg bg-emerald-600 px-6 py-2 text-white hover:bg-emerald-700"
+              >
+                {strings.services.loginBtn}
+              </Link>
+            </div>
+          ) : user.role !== "FOREIGNER" ? (
+            <p className="mt-4 text-sm text-slate-600">
+              {strings.services.foreignersOnly}
+            </p>
+          ) : (
+            <div className="mt-4">
+              <BookingForm
+                service={{
+                  id: service.id,
+                  title,
+                  priceCents: service.priceCents,
+                  durationMin: service.durationMin,
+                  specialist: {
+                    user: { name: service.specialist.user.name },
+                    ratingAvg: service.specialist.ratingAvg,
+                    ratingCount: service.specialist.ratingCount,
+                  },
+                }}
+              />
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}

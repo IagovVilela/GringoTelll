@@ -1,0 +1,11 @@
+id,date,client_name,client_nationality,client_contact,service_category,service_name,specialist_name,specialist_contact,price_brl,platform_fee_brl,specialist_net_brl,payment_method,payment_status,booking_status,nps_score,feedback,source_channel,notes
+1,,,,,HEALTH,,,,,,,,pending,pending,,,,
+2,,,,,HEALTH,,,,,,,,pending,pending,,,,
+3,,,,,BUREAUCRACY,,,,,,,,pending,pending,,,,
+4,,,,,BUREAUCRACY,,,,,,,,pending,pending,,,,
+5,,,,,HEALTH,,,,,,,,pending,pending,,,,
+6,,,,,BUREAUCRACY,,,,,,,,pending,pending,,,,
+7,,,,,HEALTH,,,,,,,,pending,pending,,,,
+8,,,,,BUREAUCRACY,,,,,,,,pending,pending,,,,
+9,,,,,HEALTH,,,,,,,,pending,pending,,,,
+10,,,,,BUREAUCRACY,,,,,,,,pending,pending,,,,
