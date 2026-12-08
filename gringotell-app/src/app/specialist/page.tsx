@@ -75,7 +75,9 @@ export default function SpecialistDashboard() {
       }),
       fetch("/api/categories").then((r) => r.json()),
     ]).then(([profileData, categoriesData]) => {
-      if (profileData) setProfile(profileData.profile);
+      // Stay on loading while redirecting after 401
+      if (!profileData) return;
+      setProfile(profileData.profile);
       if (categoriesData?.categories) setCategories(categoriesData.categories);
       setLoading(false);
     });
