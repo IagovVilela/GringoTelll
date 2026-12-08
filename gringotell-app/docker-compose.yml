@@ -1,0 +1,15 @@
+# Banco local opcional (dev). Produção usa PostgreSQL no Railway.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gringotell
+      POSTGRES_PASSWORD: gringotell
+      POSTGRES_DB: gringotell
+    ports:
+      - "5432:5432"
+    volumes:
+      - gringotell_pg:/var/lib/postgresql/data
+
+volumes:
+  gringotell_pg:

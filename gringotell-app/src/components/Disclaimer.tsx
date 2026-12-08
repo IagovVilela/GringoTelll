@@ -1,12 +1,11 @@
-import type { ServiceCategory } from "@prisma/client";
 import type { Locale } from "@/lib/i18n";
-import { t, categoryLabel } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 
 export function Disclaimer({
   category,
   locale,
 }: {
-  category: ServiceCategory;
+  category: string;
   locale: Locale;
 }) {
   const strings = t(locale);
@@ -24,14 +23,4 @@ export function Disclaimer({
       {text}
     </div>
   );
-}
-
-export function CategoryLabel({
-  category,
-  locale,
-}: {
-  category: ServiceCategory;
-  locale: Locale;
-}) {
-  return <>{categoryLabel(locale, category)}</>;
 }

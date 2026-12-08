@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>GringoTell — Investor One-Pager</title>
+  <style>
+    @page { size: A4; margin: 14mm 16mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 9.2pt;
+      line-height: 1.35;
+      color: #1e293b;
+      background: #fff;
+      max-width: 210mm;
+      margin: 0 auto;
+      padding: 14mm 16mm;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2.5px solid #059669;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+    }
+    .logo { display: flex; align-items: center; gap: 8px; }
+    .logo-mark {
+      width: 32px; height: 32px;
+      background: #059669;
+      border-radius: 6px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 11pt;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .logo h1 { font-size: 16pt; color: #047857; letter-spacing: -0.02em; }
+    .logo p { font-size: 8pt; color: #64748b; margin-top: 1px; }
+    .meta { text-align: right; font-size: 7.5pt; color: #64748b; }
+    .meta strong { color: #334155; display: block; font-size: 8pt; }
+    .hero {
+      background: linear-gradient(135deg, #047857, #0d9488);
+      color: #fff;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .hero h2 { font-size: 11pt; font-weight: 700; margin-bottom: 4px; }
+    .hero p { font-size: 8.5pt; opacity: 0.95; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    section h3 {
+      font-size: 8.5pt;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #059669;
+      margin-bottom: 5px;
+      font-weight: 700;
+    }
+    .box {
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 8px 9px;
+      background: #fafafa;
+    }
+    ul { padding-left: 14px; }
+    li { margin-bottom: 2px; font-size: 8.5pt; }
+    .stat {
+      text-align: center;
+      border: 1px solid #d1fae5;
+      background: #ecfdf5;
+      border-radius: 6px;
+      padding: 7px 4px;
+    }
+    .stat .num { font-size: 14pt; font-weight: 800; color: #059669; line-height: 1.1; }
+    .stat .lbl { font-size: 7pt; color: #475569; margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 8pt; }
+    th, td { border: 1px solid #e2e8f0; padding: 4px 6px; text-align: left; }
+    th { background: #f1f5f9; font-weight: 600; color: #334155; }
+    .flow {
+      display: flex; align-items: center; gap: 4px; font-size: 7.5pt;
+      color: #475569; margin-bottom: 8px; flex-wrap: wrap;
+    }
+    .flow span {
+      background: #ecfdf5; border: 1px solid #a7f3d0;
+      padding: 3px 7px; border-radius: 99px; font-weight: 600; color: #047857;
+    }
+    .flow .arrow { color: #94a3b8; }
+    .footer {
+      border-top: 1px solid #e2e8f0;
+      padding-top: 7px;
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 7.5pt;
+      color: #64748b;
+    }
+    .footer strong { color: #047857; }
+    .highlight { color: #047857; font-weight: 700; }
+    @media print {
+      body { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="logo">
+      <div class="logo-mark">GT</div>
+      <div>
+        <h1>GringoTell</h1>
+        <p>Live in Brazil, not just visit.</p>
+      </div>
+    </div>
+    <div class="meta">
+      <strong>Investor One-Pager</strong>
+      Pilot: Rio de Janeiro, Brazil<br />
+      July 2026 · Functional MVP
+    </div>
+  </header>
+
+  <div class="hero">
+    <h2>Bilingual marketplace helping foreigners live in Brazil</h2>
+    <p>Free guides (SEO + trust) + verified Brazilian specialists (in-person execution). <strong>20%</strong> take rate · Tickets R$ 100–1,800 (~$20–360) · B2C + bundles + B2B partners.</p>
+  </div>
+
+  <div class="flow">
+    <span>1. Know</span><span class="arrow">→</span>
+    <span>2. Do</span><span class="arrow">→</span>
+    <span>3. Trust</span>
+    <span style="margin-left:6px;font-weight:400;border:none;background:none;padding:0;">Free guides → Book specialist → Pay on platform → Review</span>
+  </div>
+
+  <div class="grid-3">
+    <div class="stat"><div class="num">22+</div><div class="lbl">Free playbooks</div></div>
+    <div class="stat"><div class="num">27+</div><div class="lbl">Bookable services</div></div>
+    <div class="stat"><div class="num">8</div><div class="lbl">Life categories</div></div>
+  </div>
+
+  <div class="grid">
+    <section class="box">
+      <h3>The problem</h3>
+      <ul>
+        <li>Bureaucracy, language barriers, and scams block newcomers</li>
+        <li>Informal groups (Facebook/WhatsApp) with no curation or payments</li>
+        <li>Corporate relocation is expensive and out of reach for individuals</li>
+        <li>Growing market: expats, international students, remote workers</li>
+      </ul>
+    </section>
+    <section class="box">
+      <h3>The solution</h3>
+      <ul>
+        <li><span class="highlight">Step-by-step playbooks</span> (CPF, banking, health, mobility…)</li>
+        <li><span class="highlight">Verified specialists</span> (ID + video + admin approval)</li>
+        <li>Bilingual EN/PT site · Stripe payments · In-booking chat & reviews</li>
+        <li>“First 30 Days” bundles (high ticket, full onboarding)</li>
+      </ul>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section>
+      <h3>Revenue model</h3>
+      <table>
+        <tr><th>Source</th><th>Detail</th></tr>
+        <tr><td>B2C marketplace</td><td>20% commission · à la carte R$ 100–350</td></tr>
+        <tr><td>Bundles</td><td>R$ 550 (3 days) · R$ 1,800 (30 days) · R$ 400 (health)</td></tr>
+        <tr><td>B2B partners</td><td>Universities, coworkings, employers — revenue share</td></tr>
+      </table>
+      <p style="margin-top:5px;font-size:7.5pt;color:#64748b;">e.g. R$ 280 service → <strong>R$ 56</strong> platform revenue per transaction</p>
+    </section>
+    <section>
+      <h3>Product (MVP built)</h3>
+      <ul>
+        <li>Full flow: signup → guide → booking → payment → chat → review</li>
+        <li>Admin panel: specialists, bookings, guides, services, payouts, audit</li>
+        <li>Stack: Next.js 16 · Prisma · Stripe · Resend · Vercel deploy</li>
+        <li><strong>Status:</strong> pre-revenue · working demo · real pilot supply in progress</li>
+      </ul>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section class="box">
+      <h3>Why invest</h3>
+      <ul>
+        <li>Product already built — capital goes to GTM & supply, not basic R&D</li>
+        <li>Defensible funnel: free content + transactions + local curation</li>
+        <li>Clear unit economics (20% take rate; guide SEO lowers CAC)</li>
+        <li>Expansion: São Paulo, Florianópolis, B2B “GringoPass”, LATAM</li>
+      </ul>
+    </section>
+    <section class="box">
+      <h3>Use of funds (e.g. R$ 300–500k / ~$60–100k)</h3>
+      <table>
+        <tr><th>Allocation</th><th>%</th></tr>
+        <tr><td>Marketing / SEO / partnerships</td><td>30%</td></tr>
+        <tr><td>Supply (recruit specialists)</td><td>25%</td></tr>
+        <tr><td>Product & production deploy</td><td>20%</td></tr>
+        <tr><td>Operations + legal</td><td>25%</td></tr>
+      </table>
+      <p style="margin-top:5px;font-size:7.5pt;"><strong>12-month goal:</strong> 500+ paid bookings · R$ 150k+ GMV · 3 B2B partners · RJ break-even</p>
+    </section>
+  </div>
+
+  <footer class="footer">
+    <span><strong>Next step:</strong> live demo + 90-day pilot plan</span>
+    <span>Contact: [your email] · [WhatsApp]</span>
+  </footer>
+</body>
+</html>

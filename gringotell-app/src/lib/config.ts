@@ -3,7 +3,17 @@ export const APP_CONFIG = {
   tagline: "Live in Brazil, not just visit.",
   taglinePt: "Viva no Brasil, não só visite.",
   pilotCity: "Rio de Janeiro",
-  pilotCategories: ["HEALTH", "BUREAUCRACY"] as const,
+  /** Reference slugs for pilot launch; live labels come from the Category table. */
+  pilotCategories: [
+    "HEALTH",
+    "BUREAUCRACY",
+    "FOOD",
+    "MOBILITY",
+    "WORK",
+    "EDUCATION",
+    "LEISURE",
+    "SAFETY",
+  ] as const,
   platformFeePercent: 20,
   currency: "BRL",
   whatsappNumber: "+5521999999999",
@@ -15,7 +25,8 @@ export const CATEGORY_LABELS: Record<string, { en: string; pt: string }> = {
   FOOD: { en: "Food & Dining", pt: "Gastronomia" },
   MOBILITY: { en: "Getting Around", pt: "Mobilidade" },
   WORK: { en: "Work & Rights", pt: "Trabalho" },
-  EDUCATION: { en: "Education", pt: "Educação" },
+  LEISURE: { en: "Culture & Leisure", pt: "Cultura e lazer" },
+  SAFETY: { en: "Safety", pt: "Segurança" },
 };
 
 export function formatBRL(cents: number): string {

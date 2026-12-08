@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { getLocale } from "@/lib/locale";
 import { formatBRL } from "@/lib/config";
-import { t, pickLocale, categoryLabel } from "@/lib/i18n";
+import { t, pickLocale, categoryDisplayName } from "@/lib/i18n";
 import { Card, Badge } from "@/components/ui";
 import { BookingForm } from "@/components/BookingForm";
 import { Disclaimer } from "@/components/Disclaimer";
@@ -22,6 +22,7 @@ export default async function ServiceDetailPage({
   const service = await prisma.service.findUnique({
     where: { id },
     include: {
+      category: { select: { slug: true, name: true, nameEn: true } },
       specialist: {
         include: { user: { select: { name: true } } },
       },
@@ -46,13 +47,13 @@ export default async function ServiceDetailPage({
       <div className="mt-6 grid gap-8 lg:grid-cols-2">
         <div>
           <Badge variant="success">
-            {categoryLabel(locale, service.category)}
+            {categoryDisplayName(locale, service.category)}
           </Badge>
           <h1 className="mt-3 text-3xl font-bold">{title}</h1>
           <p className="mt-4 text-slate-600">{description}</p>
 
           <div className="mt-4">
-            <Disclaimer category={service.category} locale={locale} />
+            <Disclaimer category={service.category.slug} locale={locale} />
           </div>
 
           <Card className="mt-6">

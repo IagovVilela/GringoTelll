@@ -90,6 +90,29 @@ RESEND_FROM_EMAIL="GringoTell <onboarding@resend.dev>"
 - [Kit validação manual](docs/validation/manual-validation-kit.md)
 - [Outreach B2B](docs/b2b-outreach.md)
 
+## Deploy (Railway — produção demo)
+
+**URL:** https://gringotell-web-production.up.railway.app
+
+Credenciais demo: [docs/DEMO-CREDENTIALS.md](docs/DEMO-CREDENTIALS.md) (senha: `password123`)
+
+```bash
+# Primeiro deploy / atualizar
+railway link --project GringoTell
+railway service gringotell-web
+railway up
+
+# Banco + seed (se release não rodar automaticamente)
+railway service Postgres
+# use DATABASE_PUBLIC_URL do Railway localmente:
+npm run railway:release
+```
+
+Variáveis no serviço `gringotell-web`:
+- `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
+- `NEXT_PUBLIC_APP_URL` = URL pública do Railway
+- `NODE_ENV` = `production`
+
 ## Deploy (Vercel)
 
 1. Push para GitHub

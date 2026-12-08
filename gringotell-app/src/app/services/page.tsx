@@ -2,9 +2,8 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { formatBRL } from "@/lib/config";
 import { getLocale } from "@/lib/locale";
-import { t, pickLocale, categoryLabel } from "@/lib/i18n";
+import { t, pickLocale, categoryDisplayName } from "@/lib/i18n";
 import { Card, Badge } from "@/components/ui";
-import type { ServiceCategory } from "@prisma/client";
 
 export default async function ServicesPage({
   searchParams,
@@ -15,24 +14,30 @@ export default async function ServicesPage({
   const strings = t(locale);
   const { category } = await searchParams;
 
+  const categories = await prisma.category.findMany({
+    where: { isActive: true },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+  });
+
   const services = await prisma.service.findMany({
     where: {
       isActive: true,
-      ...(category ? { category: category as ServiceCategory } : {}),
+      ...(category
+        ? { category: { slug: category, isActive: true } }
+        : {}),
       specialist: {
         verificationStatus: "APPROVED",
         city: "Rio de Janeiro",
       },
     },
     include: {
+      category: { select: { slug: true, name: true, nameEn: true } },
       specialist: {
         include: { user: { select: { name: true } } },
       },
     },
     orderBy: locale === "pt" ? { title: "asc" } : { titleEn: "asc" },
   });
-
-  const categories = ["HEALTH", "BUREAUCRACY"] as const;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12">
@@ -52,15 +57,15 @@ export default async function ServicesPage({
         </Link>
         {categories.map((cat) => (
           <Link
-            key={cat}
-            href={`/services?category=${cat}`}
+            key={cat.id}
+            href={`/services?category=${cat.slug}`}
             className={`rounded-full px-4 py-1.5 text-sm font-medium ${
-              category === cat
+              category === cat.slug
                 ? "bg-emerald-600 text-white"
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
-            {categoryLabel(locale, cat)}
+            {categoryDisplayName(locale, cat)}
           </Link>
         ))}
       </div>
@@ -70,7 +75,7 @@ export default async function ServicesPage({
           <Link key={service.id} href={`/services/${service.id}`}>
             <Card className="h-full transition hover:border-emerald-300 hover:shadow-md">
               <Badge variant="success">
-                {categoryLabel(locale, service.category)}
+                {categoryDisplayName(locale, service.category)}
               </Badge>
               <h2 className="mt-3 font-semibold text-slate-900">
                 {pickLocale(locale, service.title, service.titleEn)}
@@ -93,7 +98,19 @@ export default async function ServicesPage({
       </div>
 
       {services.length === 0 && (
-        <p className="mt-8 text-center text-slate-500">{strings.services.empty}</p>
+        <div className="mt-8 text-center">
+          <p className="text-slate-500">
+            {category ? strings.services.emptyCategory : strings.services.empty}
+          </p>
+          {category && (
+            <Link
+              href="/playbooks"
+              className="mt-4 inline-block text-sm font-medium text-emerald-600 underline"
+            >
+              {strings.services.readGuides}
+            </Link>
+          )}
+        </div>
       )}
     </div>
   );

@@ -3,9 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale } from "@/components/LocaleProvider";
-import { categoryLabel } from "@/lib/i18n";
+import { categoryDisplayName } from "@/lib/i18n";
 import { MaskedInput } from "@/components/MaskedInput";
+import { MediaPreviewModal, type MediaHint } from "@/components/ui";
 import { parseBRLInputToCents } from "@/lib/format-input";
+
+type Category = {
+  id: string;
+  slug: string;
+  name: string;
+  nameEn: string;
+};
 
 type Profile = {
   id: string;
@@ -38,29 +46,41 @@ export default function SpecialistDashboard() {
   const { locale, strings } = useLocale();
   const s = strings.specialist;
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<"id" | "video" | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [lastUploaded, setLastUploaded] = useState<{
+    type: "id" | "video";
+    fileName: string;
+  } | null>(null);
+  const [mediaPreview, setMediaPreview] = useState<{
+    url: string;
+    title: string;
+    hint: MediaHint;
+  } | null>(null);
   const idInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch("/api/specialist/profile")
-      .then((r) => {
+    Promise.all([
+      fetch("/api/specialist/profile").then((r) => {
         if (r.status === 401) {
           router.push("/login");
           return null;
         }
         return r.json();
-      })
-      .then((data) => {
-        // Stay on loading while redirecting after 401
-        if (!data) return;
-        setProfile(data.profile);
-        setLoading(false);
-      });
+      }),
+      fetch("/api/categories").then((r) => r.json()),
+    ]).then(([profileData, categoriesData]) => {
+      // Stay on loading while redirecting after 401
+      if (!profileData) return;
+      setProfile(profileData.profile);
+      if (categoriesData?.categories) setCategories(categoriesData.categories);
+      setLoading(false);
+    });
   }, [router]);
 
   const verificationComplete =
@@ -124,6 +144,37 @@ export default function SpecialistDashboard() {
   async function uploadFile(file: File, type: "id" | "video") {
     setUploading(type);
     setError("");
+    setMessage("");
+
+    const idMimes = ["image/jpeg", "image/png", "application/pdf"];
+    const videoMimes = ["video/mp4", "video/webm"];
+    const maxId = 10 * 1024 * 1024;
+    const maxVideo = 50 * 1024 * 1024;
+
+    if (type === "id") {
+      if (!idMimes.includes(file.type)) {
+        setUploading(null);
+        setError(s.uploadErrorTypeId);
+        return;
+      }
+      if (file.size > maxId) {
+        setUploading(null);
+        setError(s.uploadErrorSizeId);
+        return;
+      }
+    } else {
+      if (!videoMimes.includes(file.type)) {
+        setUploading(null);
+        setError(s.uploadErrorTypeVideo);
+        return;
+      }
+      if (file.size > maxVideo) {
+        setUploading(null);
+        setError(s.uploadErrorSizeVideo);
+        return;
+      }
+    }
+
     const formData = new FormData();
     formData.append("file", file);
     formData.append("type", type);
@@ -142,7 +193,8 @@ export default function SpecialistDashboard() {
     }
 
     setProfile(data.profile);
-    setMessage(s.uploadSuccess);
+    setLastUploaded({ type, fileName: file.name });
+    setMessage(type === "id" ? s.uploadSuccessId : s.uploadSuccessVideo);
   }
 
   async function addService(e: React.FormEvent<HTMLFormElement>) {
@@ -164,7 +216,7 @@ export default function SpecialistDashboard() {
         titleEn: form.get("titleEn"),
         description: form.get("description"),
         descriptionEn: form.get("descriptionEn"),
-        category: form.get("category"),
+        categoryId: form.get("categoryId"),
         priceCents: parseBRLInputToCents(form.get("priceCents") as string),
         durationMin: Number(form.get("durationMin")),
       }),
@@ -232,6 +284,52 @@ export default function SpecialistDashboard() {
           </p>
         )}
 
+        <div className="rounded-lg border border-slate-200 bg-white/80 px-4 py-3">
+          <p className="text-sm font-medium text-slate-800">{s.verificationChecklist}</p>
+          <ul className="mt-2 space-y-1 text-sm">
+            <li className={profile?.idDocumentUrl ? "text-emerald-700" : "text-slate-500"}>
+              {profile?.idDocumentUrl ? "✓" : "○"} {s.idDocument} —{" "}
+              {profile?.idDocumentUrl ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMediaPreview({
+                      url: profile.idDocumentUrl!,
+                      title: s.idDocument,
+                      hint: "document",
+                    })
+                  }
+                  className="underline"
+                >
+                  {s.uploadedOk}
+                </button>
+              ) : (
+                s.uploadedMissing
+              )}
+            </li>
+            <li className={profile?.videoIntroUrl ? "text-emerald-700" : "text-slate-500"}>
+              {profile?.videoIntroUrl ? "✓" : "○"} {s.videoIntro} —{" "}
+              {profile?.videoIntroUrl ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMediaPreview({
+                      url: profile.videoIntroUrl!,
+                      title: s.videoIntro,
+                      hint: "video",
+                    })
+                  }
+                  className="underline"
+                >
+                  {s.uploadedOk}
+                </button>
+              ) : (
+                s.uploadedMissing
+              )}
+            </li>
+          </ul>
+        </div>
+
         <div>
           <label className="mb-1 block text-sm font-medium">
             {s.phoneWhatsApp}
@@ -246,7 +344,13 @@ export default function SpecialistDashboard() {
           />
         </div>
 
-        <div>
+        <div
+          className={`rounded-lg border p-4 ${
+            profile?.idDocumentUrl
+              ? "border-emerald-200 bg-emerald-50/50"
+              : "border-slate-200 bg-white/50"
+          }`}
+        >
           <label className="mb-1 block text-sm font-medium">{s.idDocument}</label>
           <p className="mb-2 text-xs text-slate-500">{s.idDocumentHint}</p>
           <input
@@ -270,19 +374,36 @@ export default function SpecialistDashboard() {
               {uploading === "id" ? s.uploading : s.uploadId}
             </button>
             {profile?.idDocumentUrl && (
-              <a
-                href={profile.idDocumentUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm text-emerald-600 underline"
-              >
-                {s.viewUploaded}
-              </a>
+              <span className="inline-flex items-center gap-2 text-sm text-emerald-700">
+                <span className="font-medium">✓ {s.uploadedOk}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMediaPreview({
+                      url: profile.idDocumentUrl!,
+                      title: s.idDocument,
+                      hint: "document",
+                    })
+                  }
+                  className="underline"
+                >
+                  {s.viewUploaded}
+                </button>
+              </span>
             )}
           </div>
+          {lastUploaded?.type === "id" && (
+            <p className="mt-2 text-xs text-emerald-700">{lastUploaded.fileName}</p>
+          )}
         </div>
 
-        <div>
+        <div
+          className={`rounded-lg border p-4 ${
+            profile?.videoIntroUrl
+              ? "border-emerald-200 bg-emerald-50/50"
+              : "border-slate-200 bg-white/50"
+          }`}
+        >
           <label className="mb-1 block text-sm font-medium">{s.videoIntro}</label>
           <p className="mb-2 text-xs text-slate-500">{s.videoIntroHint}</p>
           <input
@@ -306,16 +427,27 @@ export default function SpecialistDashboard() {
               {uploading === "video" ? s.uploading : s.uploadVideo}
             </button>
             {profile?.videoIntroUrl && (
-              <a
-                href={profile.videoIntroUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm text-emerald-600 underline"
-              >
-                {s.viewUploaded}
-              </a>
+              <span className="inline-flex items-center gap-2 text-sm text-emerald-700">
+                <span className="font-medium">✓ {s.uploadedOk}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMediaPreview({
+                      url: profile.videoIntroUrl!,
+                      title: s.videoIntro,
+                      hint: "video",
+                    })
+                  }
+                  className="underline"
+                >
+                  {s.viewUploaded}
+                </button>
+              </span>
             )}
           </div>
+          {lastUploaded?.type === "video" && (
+            <p className="mt-2 text-xs text-emerald-700">{lastUploaded.fileName}</p>
+          )}
         </div>
 
         <button
@@ -356,13 +488,14 @@ export default function SpecialistDashboard() {
           <label className="mb-1 block text-sm font-medium">{s.categories}</label>
           <select
             name="categories"
-            defaultValue={profile?.categories ?? "HEALTH"}
+            defaultValue={profile?.categories ?? categories[0]?.slug}
             className="w-full rounded-lg border border-slate-300 px-3 py-2"
           >
-            <option value="HEALTH">{categoryLabel(locale, "HEALTH")}</option>
-            <option value="BUREAUCRACY">
-              {categoryLabel(locale, "BUREAUCRACY")}
-            </option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.slug}>
+                {categoryDisplayName(locale, cat)}
+              </option>
+            ))}
           </select>
         </div>
         <button
@@ -431,13 +564,15 @@ export default function SpecialistDashboard() {
         />
         <div className="grid gap-4 md:grid-cols-3">
           <select
-            name="category"
+            name="categoryId"
+            required
             className="rounded-lg border border-slate-300 px-3 py-2"
           >
-            <option value="HEALTH">{categoryLabel(locale, "HEALTH")}</option>
-            <option value="BUREAUCRACY">
-              {categoryLabel(locale, "BUREAUCRACY")}
-            </option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {categoryDisplayName(locale, cat)}
+              </option>
+            ))}
           </select>
           <MaskedInput
             mask="brl"
@@ -468,6 +603,16 @@ export default function SpecialistDashboard() {
           {s.viewBookings} →
         </a>
       </div>
+
+      <MediaPreviewModal
+        open={Boolean(mediaPreview)}
+        url={mediaPreview?.url ?? ""}
+        title={mediaPreview?.title ?? ""}
+        closeLabel={s.closePreview}
+        unavailableLabel={s.previewUnavailable}
+        hint={mediaPreview?.hint}
+        onClose={() => setMediaPreview(null)}
+      />
     </div>
   );
 }

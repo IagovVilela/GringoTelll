@@ -2,13 +2,16 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
-import type { ServiceCategory } from "@prisma/client";
+import { slugify } from "@/lib/slug";
+
+const categorySelect = { slug: true, name: true, nameEn: true };
 
 export async function GET() {
   const admin = await requireAdmin();
   if (admin instanceof Response) return admin;
 
   const playbooks = await prisma.playbook.findMany({
+    include: { category: { select: categorySelect } },
     orderBy: { updatedAt: "desc" },
   });
 
@@ -26,7 +29,7 @@ export async function POST(request: NextRequest) {
     titleEn,
     summary,
     summaryEn,
-    category,
+    categoryId,
     content,
     contentEn,
     steps,
@@ -40,7 +43,7 @@ export async function POST(request: NextRequest) {
     titleEn?: string;
     summary?: string;
     summaryEn?: string;
-    category?: ServiceCategory;
+    categoryId?: string;
     content?: string;
     contentEn?: string;
     steps?: string;
@@ -50,18 +53,28 @@ export async function POST(request: NextRequest) {
     published?: boolean;
   };
 
-  if (!slug || !title || !titleEn || !category) {
-    return jsonError("slug, title, titleEn and category required");
+  if (!slug || !title || !titleEn || !categoryId) {
+    return jsonError("slug, title, titleEn and categoryId required");
+  }
+
+  const normalizedSlug = slugify(slug);
+  if (!normalizedSlug) {
+    return jsonError("Invalid slug");
+  }
+
+  const category = await prisma.category.findUnique({ where: { id: categoryId } });
+  if (!category) {
+    return jsonError("Category not found", 404);
   }
 
   const playbook = await prisma.playbook.create({
     data: {
-      slug,
+      slug: normalizedSlug,
       title,
       titleEn,
       summary: summary ?? "",
       summaryEn: summaryEn ?? "",
-      category,
+      categoryId,
       content: content ?? "",
       contentEn: contentEn ?? "",
       steps: steps ?? "[]",
@@ -70,6 +83,7 @@ export async function POST(request: NextRequest) {
       city: city ?? "Rio de Janeiro",
       published: published ?? true,
     },
+    include: { category: { select: categorySelect } },
   });
 
   await logAudit(admin.id, "CREATE_PLAYBOOK", "Playbook", playbook.id, { slug });
@@ -94,7 +108,7 @@ export async function PATCH(request: NextRequest) {
     "titleEn",
     "summary",
     "summaryEn",
-    "category",
+    "categoryId",
     "content",
     "contentEn",
     "steps",
@@ -115,9 +129,27 @@ export async function PATCH(request: NextRequest) {
     return jsonError("No fields to update");
   }
 
+  if (typeof data.slug === "string") {
+    const normalizedSlug = slugify(data.slug);
+    if (!normalizedSlug) {
+      return jsonError("Invalid slug");
+    }
+    data.slug = normalizedSlug;
+  }
+
+  if (fields.categoryId) {
+    const category = await prisma.category.findUnique({
+      where: { id: fields.categoryId as string },
+    });
+    if (!category) {
+      return jsonError("Category not found", 404);
+    }
+  }
+
   const playbook = await prisma.playbook.update({
     where: { id },
     data,
+    include: { category: { select: categorySelect } },
   });
 
   await logAudit(admin.id, "UPDATE_PLAYBOOK", "Playbook", id, data);

@@ -2,13 +2,19 @@
   "name": "gringotell-app",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
-    "start": "next start",
+    "build:railway": "prisma generate && next build",
+    "start": "next start -H 0.0.0.0",
+    "railway:release": "prisma db push && npm run db:seed",
     "lint": "eslint",
     "db:push": "prisma db push",
     "db:seed": "npx tsx prisma/seed.ts",
+    "db:migrate-categories": "node --experimental-sqlite prisma/migrate-categories.mjs && prisma db push",
     "db:reset": "prisma db push --force-reset && npm run db:seed",
     "postinstall": "prisma generate"
   },
@@ -21,6 +27,7 @@
     "next": "16.2.10",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "recharts": "^3.9.2",
     "resend": "^6.17.1",
     "stripe": "^22.3.0",
     "zod": "^4.4.3"

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getLocale } from "@/lib/locale";
-import { t, pickLocale, categoryLabel } from "@/lib/i18n";
+import { t, pickLocale, categoryDisplayName } from "@/lib/i18n";
+import { parseStepsArray } from "@/lib/slug";
 import { Badge } from "@/components/ui";
 
 export default async function PlaybookDetailPage({
@@ -16,6 +17,9 @@ export default async function PlaybookDetailPage({
 
   const playbook = await prisma.playbook.findUnique({
     where: { slug },
+    include: {
+      category: { select: { slug: true, name: true, nameEn: true } },
+    },
   });
 
   if (!playbook) notFound();
@@ -23,7 +27,7 @@ export default async function PlaybookDetailPage({
   const title = pickLocale(locale, playbook.title, playbook.titleEn);
   const summary = pickLocale(locale, playbook.summary, playbook.summaryEn);
   const content = pickLocale(locale, playbook.content, playbook.contentEn);
-  const steps: string[] = JSON.parse(
+  const steps = parseStepsArray(
     locale === "pt" ? playbook.steps : playbook.stepsEn,
   );
 
@@ -34,7 +38,7 @@ export default async function PlaybookDetailPage({
       </Link>
 
       <Badge variant="success">
-        {categoryLabel(locale, playbook.category)}
+        {categoryDisplayName(locale, playbook.category)}
       </Badge>
       <h1 className="mt-3 text-3xl font-bold">{title}</h1>
       <p className="mt-2 text-slate-600">{summary}</p>
@@ -91,7 +95,7 @@ export default async function PlaybookDetailPage({
         <p className="font-medium">{strings.playbooks.needHelp}</p>
         <p className="mt-1 text-sm text-slate-600">{strings.playbooks.needHelpDesc}</p>
         <Link
-          href={`/services?category=${playbook.category}`}
+          href={`/services?category=${playbook.category.slug}`}
           className="mt-4 inline-block rounded-lg bg-emerald-600 px-6 py-2.5 font-medium text-white hover:bg-emerald-700"
         >
           {strings.playbooks.hireSpecialist}
