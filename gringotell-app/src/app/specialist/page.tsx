@@ -56,7 +56,9 @@ export default function SpecialistDashboard() {
         return r.json();
       })
       .then((data) => {
-        if (data) setProfile(data.profile);
+        // Stay on loading while redirecting after 401
+        if (!data) return;
+        setProfile(data.profile);
         setLoading(false);
       });
   }, [router]);

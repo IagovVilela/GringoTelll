@@ -10,7 +10,10 @@ import {
 
 export async function GET() {
   const user = await getCurrentUser();
-  if (!user?.specialistProfile) {
+  if (!user) {
+    return jsonError("Unauthorized", 401);
+  }
+  if (!user.specialistProfile) {
     return jsonSuccess({ profile: null });
   }
 
