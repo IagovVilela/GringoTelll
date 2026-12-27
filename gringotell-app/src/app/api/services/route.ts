@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { serviceSchema } from "@/lib/validations";
+import { isServiceBookable } from "@/lib/catalog";
+import { bookableSpecialistSelect } from "@/lib/specialist-profile";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -12,26 +14,27 @@ export async function GET(request: NextRequest) {
   const services = await prisma.service.findMany({
     where: {
       isActive: true,
+      catalogStatus: "ACTIVE",
       ...(categorySlug
         ? { category: { slug: categorySlug, isActive: true } }
         : {}),
       specialist: {
         verificationStatus: "APPROVED",
+        operationalStatus: "ACTIVE",
         city,
+        availabilityRules: { some: {} },
       },
     },
     include: {
       category: { select: { slug: true, name: true, nameEn: true } },
       specialist: {
-        include: {
-          user: { select: { name: true } },
-        },
+        select: bookableSpecialistSelect,
       },
     },
     orderBy: { createdAt: "desc" },
   });
 
-  return jsonSuccess({ services });
+  return jsonSuccess({ services: services.filter(isServiceBookable) });
 }
 
 export async function POST(request: NextRequest) {

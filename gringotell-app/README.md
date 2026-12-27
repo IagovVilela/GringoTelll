@@ -1,4 +1,14 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# GringoTell
+
+Paid Rio pilot: assisted arrival for foreigners. Clients request a slot, the specialist accepts, then Stripe authorizes and captures. Without Stripe, production blocks new bookings. Demo payments run only locally or with `DEMO_MODE=true` and are labeled `isDemo`.
+
+```bash
+npx prisma migrate deploy
+npx tsx prisma/seed.ts
+npm run dev
+```
+
+Cancellation percentages stay unpublished until a policy option is approved.
 
 ## Getting Started
 

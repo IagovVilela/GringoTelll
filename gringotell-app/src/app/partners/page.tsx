@@ -8,27 +8,27 @@ const PARTNER_TYPES = [
     titleEn: "Universities",
     titlePt: "Universidades",
     descriptionEn:
-      "Offer GringoTell as a benefit for international students. Free guides + 20% discount on services.",
+      "Share free arrival guides with international students and introduce verified accompaniment when they land in Rio.",
     descriptionPt:
-      "Ofereça o GringoTell como benefício para estudantes internacionais. Guias gratuitos + 20% de desconto.",
+      "Compartilhe guias gratuitos de chegada com estudantes internacionais e apresente acompanhamento verificado quando chegarem ao Rio.",
     targets: ["PUC-Rio", "UFRJ", "FGV", "COPPEAD"],
   },
   {
     titleEn: "Coworkings",
     titlePt: "Coworkings",
     descriptionEn:
-      "QR code at check-in, monthly newcomer workshops, and member discounts.",
+      "A simple referral link for members who just arrived and need help with CPF, bank, SIM and first appointments.",
     descriptionPt:
-      "QR code no check-in, workshops mensais para recém-chegados e descontos para membros.",
+      "Um link simples de indicação para membros recém-chegados que precisam de ajuda com CPF, banco, chip e primeiras consultas.",
     targets: ["Selina", "WeWork", "Outpost Club"],
   },
   {
     titleEn: "Companies",
     titlePt: "Empresas",
     descriptionEn:
-      "Corporate GringoPass plan for international hires without full relocation packages.",
+      "Talk to us about supporting international hires during their first weeks in Rio. Corporate billing is not available in this pilot.",
     descriptionPt:
-      "Plano corporativo GringoPass para contratações internacionais sem pacote de relocation.",
+      "Fale conosco sobre apoiar contratações internacionais nas primeiras semanas no Rio. Cobrança corporativa não está disponível neste piloto.",
     targets: [
       "Startups with remote intl. team",
       "Multinationals",
@@ -45,16 +45,16 @@ export default async function PartnersPage() {
 
   const whyPartnerItems = isPt
     ? [
-        "Benefício diferenciado para membros internacionais",
-        "Reduz a carga de suporte da sua equipe",
-        "Comissão por indicação ou revenue share disponível",
-        "Landing pages white-label para sua organização",
+        "Guias gratuitos para recém-chegados",
+        "Acompanhamento verificado no Rio, quando a pessoa quiser contratar",
+        "Código simples de indicação para atribuir origem",
+        "Sem desconto, white-label ou revenue share neste ciclo",
       ]
     : [
-        "Differentiated benefit for international members",
-        "Reduces support burden on your team",
-        "Revenue share or referral commission available",
-        "White-label landing pages for your organization",
+        "Free guides for newcomers",
+        "Verified Rio accompaniment when someone chooses to book",
+        "A simple referral code to attribute origin",
+        "No discounts, white-label or revenue share in this cycle",
       ];
 
   return (

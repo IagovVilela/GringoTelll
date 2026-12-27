@@ -147,6 +147,10 @@ type Payout = {
     id: string;
     service: { title: string };
   } | null;
+  packageBooking: {
+    id: string;
+    package: { title: string };
+  } | null;
 };
 
 type AuditLog = AuditLogEntry;
@@ -449,30 +453,34 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => {
-    loadOverview();
-    loadCategories();
+    queueMicrotask(() => {
+      void loadOverview();
+      void loadCategories();
+    });
   }, [loadOverview, loadCategories]);
 
   useEffect(() => {
-    if (tab === "specialists") loadSpecialists();
-    if (tab === "bookings") loadBookings();
-    if (tab === "users") loadUsers();
-    if (tab === "playbooks") {
-      loadPlaybooks();
-      loadCategories();
-    }
-    if (tab === "categories") loadCategories();
-    if (tab === "services") {
-      loadServices();
-      loadServiceSpecialists();
-      loadCategories();
-    }
-    if (tab === "reports") {
-      loadReports();
-      loadCategories();
-    }
-    if (tab === "payouts") loadPayouts();
-    if (tab === "audit") loadAudit();
+    queueMicrotask(() => {
+      if (tab === "specialists") void loadSpecialists();
+      if (tab === "bookings") void loadBookings();
+      if (tab === "users") void loadUsers();
+      if (tab === "playbooks") {
+        void loadPlaybooks();
+        void loadCategories();
+      }
+      if (tab === "categories") void loadCategories();
+      if (tab === "services") {
+        void loadServices();
+        void loadServiceSpecialists();
+        void loadCategories();
+      }
+      if (tab === "reports") {
+        void loadReports();
+        void loadCategories();
+      }
+      if (tab === "payouts") void loadPayouts();
+      if (tab === "audit") void loadAudit();
+    });
   }, [
     tab,
     loadSpecialists,
@@ -704,7 +712,11 @@ export default function AdminDashboard() {
     await fetch("/api/admin/payouts", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ payoutId: id, status: "PAID" }),
+      body: JSON.stringify({
+        payoutId: id,
+        status: "PAID",
+        receiptRef: window.prompt("Receipt / transfer reference") ?? undefined,
+      }),
     });
     loadPayouts();
   }
@@ -1861,7 +1873,7 @@ export default function AdminDashboard() {
                           {p.specialist.user.name} — {formatBRL(p.amountCents)}
                         </p>
                         <p className="text-sm text-slate-600">
-                          {p.booking?.service.title ?? t.manualPayout}
+                          {p.booking?.service.title ?? p.packageBooking?.package.title ?? t.manualPayout}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">

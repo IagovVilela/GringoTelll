@@ -3,11 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { bookingSchema } from "@/lib/validations";
-import { calculateFees, isStripeConfigured, stripe } from "@/lib/stripe";
-import {
-  sendBookingConfirmationEmail,
-  sendBookingNotificationToSpecialist,
-} from "@/lib/email";
+import { calculateFees } from "@/lib/stripe";
+import { canCreateBookings, isDemoMode } from "@/lib/demo";
+import { assertSlotAvailable, withSpecialistLock } from "@/lib/scheduling";
+import { getActiveCancellationPolicy } from "@/lib/policy";
+import { trackEvent } from "@/lib/analytics";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -26,7 +26,10 @@ export async function GET() {
       service: true,
       client: { select: { name: true, email: true } },
       specialist: {
-        include: { user: { select: { name: true, email: true } } },
+        select: {
+          id: true,
+          user: { select: { name: true, email: true } },
+        },
       },
       review: true,
     },
@@ -42,6 +45,10 @@ export async function POST(request: NextRequest) {
     return jsonError("Only foreigners can book services", 401);
   }
 
+  if (!canCreateBookings()) {
+    return jsonError("Payments are not configured", 503);
+  }
+
   const body = await request.json();
   const parsed = bookingSchema.safeParse(body);
 
@@ -53,112 +60,96 @@ export async function POST(request: NextRequest) {
     where: { id: parsed.data.serviceId },
     include: {
       specialist: {
-        include: { user: { select: { name: true, email: true } } },
+        include: {
+          user: { select: { name: true, email: true } },
+          availabilityRules: { select: { id: true } },
+          categoryApprovals: true,
+        },
       },
+      category: true,
     },
   });
 
-  if (!service || !service.isActive) {
+  if (!service || !service.isActive || service.catalogStatus !== "ACTIVE") {
     return jsonError("Service not found", 404);
   }
 
-  if (service.specialist.verificationStatus !== "APPROVED") {
-    return jsonError("Specialist not verified", 400);
+  if (
+    service.specialist.verificationStatus !== "APPROVED" ||
+    service.specialist.operationalStatus !== "ACTIVE" ||
+    service.specialist.availabilityRules.length === 0
+  ) {
+    return jsonError("Specialist not available", 400);
   }
 
-  const { platformFeeCents } = calculateFees(service.priceCents);
+  const categoryApproval = service.specialist.categoryApprovals.find(
+    (approval) => approval.categoryId === service.categoryId,
+  );
+  if (!categoryApproval || categoryApproval.status !== "APPROVED") {
+    return jsonError("Specialist is not approved for this category", 400);
+  }
 
-  const booking = await prisma.booking.create({
-    data: {
-      clientId: user.id,
-      specialistId: service.specialistId,
-      serviceId: service.id,
-      scheduledAt: new Date(parsed.data.scheduledAt),
-      notes: parsed.data.notes,
-      totalCents: service.priceCents,
-      platformFeeCents,
-      status: "PENDING",
-      paymentStatus: isStripeConfigured() ? "PENDING" : "PAID",
-    },
-    include: {
-      service: true,
-      specialist: {
-        include: { user: { select: { name: true, email: true } } },
-      },
-    },
+  const scheduledAt = new Date(parsed.data.scheduledAt);
+  const { platformFeeCents } = calculateFees(service.priceCents);
+  const policy = await getActiveCancellationPolicy();
+  const demo = isDemoMode();
+
+  const previousPaid = await prisma.booking.count({
+    where: { clientId: user.id, paymentStatus: "PAID", isDemo: demo },
   });
 
-  if (!isStripeConfigured() || !stripe) {
-    const confirmed = await prisma.booking.update({
-      where: { id: booking.id },
-      data: { status: "CONFIRMED" },
-      include: {
-        service: true,
-        specialist: {
-          include: { user: { select: { name: true, email: true } } },
+  let booking;
+  try {
+    booking = await withSpecialistLock(service.specialistId, async (tx) => {
+      await assertSlotAvailable({
+        specialistId: service.specialistId,
+        scheduledAt,
+        durationMin: service.durationMin,
+        tx,
+      });
+      return tx.booking.create({
+        data: {
+          clientId: user.id,
+          specialistId: service.specialistId,
+          serviceId: service.id,
+          scheduledAt,
+          notes: parsed.data.notes,
+          totalCents: service.priceCents,
+          platformFeeCents,
+          status: "PENDING",
+          paymentStatus: "PENDING",
+          isDemo: demo,
+          source: parsed.data.source,
+          playbookSlug: parsed.data.playbookSlug,
+          policyVersion: policy.version,
+          expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
         },
-      },
+      });
     });
-
-    await Promise.all([
-      sendBookingConfirmationEmail({
-        to: user.email,
-        clientName: user.name,
-        specialistName: confirmed.specialist.user.name,
-        serviceTitle: confirmed.service.titleEn,
-        scheduledAt: confirmed.scheduledAt,
-        totalCents: confirmed.totalCents,
-      }),
-      sendBookingNotificationToSpecialist({
-        to: confirmed.specialist.user.email,
-        specialistEmail: confirmed.specialist.user.email,
-        clientName: user.name,
-        specialistName: confirmed.specialist.user.name,
-        serviceTitle: confirmed.service.titleEn,
-        scheduledAt: confirmed.scheduledAt,
-        totalCents: confirmed.totalCents,
-      }),
-    ]).catch(() => {});
-
-    return jsonSuccess({
-      booking: confirmed,
-      checkoutUrl: null,
-      message: "Booking created (demo mode — Stripe not configured)",
-    });
+  } catch (error) {
+    return jsonError(error instanceof Error ? error.message : "Invalid slot");
   }
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-
-  const session = await stripe.checkout.sessions.create({
-    mode: "payment",
-    payment_method_types: ["card"],
-    line_items: [
-      {
-        price_data: {
-          currency: "brl",
-          product_data: {
-            name: service.titleEn,
-            description: `GringoTell — ${service.specialist.user.name}`,
-          },
-          unit_amount: service.priceCents,
-        },
-        quantity: 1,
-      },
-    ],
-    metadata: {
+  await prisma.policyAcceptance.create({
+    data: {
+      userId: user.id,
+      policyId: policy.id,
       bookingId: booking.id,
     },
-    success_url: `${appUrl}/bookings?success=true&booking=${booking.id}`,
-    cancel_url: `${appUrl}/services/${service.id}?cancelled=true`,
   });
 
-  await prisma.booking.update({
-    where: { id: booking.id },
-    data: { stripeSessionId: session.id },
+  await trackEvent({
+    name: previousPaid > 0 ? "repeat_booking" : "booking_created",
+    entityId: booking.id,
+    source: parsed.data.source ?? parsed.data.playbookSlug,
+    isDemo: demo,
   });
 
   return jsonSuccess({
     booking,
-    checkoutUrl: session.url,
+    checkoutUrl: null,
+    message: demo
+      ? "Request sent. Demo mode: payment is simulated after the specialist accepts."
+      : "Request sent. You will pay only after the specialist accepts.",
   });
 }

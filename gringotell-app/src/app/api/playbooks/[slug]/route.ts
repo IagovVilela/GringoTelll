@@ -9,6 +9,10 @@ export async function GET(
 
   const playbook = await prisma.playbook.findUnique({
     where: { slug },
+    include: {
+      relatedService: { select: { id: true, title: true, titleEn: true } },
+      relatedPackage: { select: { slug: true, title: true, titleEn: true } },
+    },
   });
 
   if (!playbook) {

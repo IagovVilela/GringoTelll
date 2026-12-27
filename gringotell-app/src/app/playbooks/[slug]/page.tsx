@@ -5,6 +5,7 @@ import { getLocale } from "@/lib/locale";
 import { t, pickLocale, categoryDisplayName } from "@/lib/i18n";
 import { parseStepsArray } from "@/lib/slug";
 import { Badge } from "@/components/ui";
+import { PlaybookViewTracker } from "@/components/PlaybookViewTracker";
 
 export default async function PlaybookDetailPage({
   params,
@@ -19,6 +20,8 @@ export default async function PlaybookDetailPage({
     where: { slug },
     include: {
       category: { select: { slug: true, name: true, nameEn: true } },
+      relatedService: { select: { id: true, title: true, titleEn: true } },
+      relatedPackage: { select: { slug: true, title: true, titleEn: true } },
     },
   });
 
@@ -33,6 +36,7 @@ export default async function PlaybookDetailPage({
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
+      <PlaybookViewTracker slug={playbook.slug} />
       <Link href="/playbooks" className="text-sm text-emerald-600 hover:underline">
         ← {strings.playbooks.back}
       </Link>
@@ -42,6 +46,12 @@ export default async function PlaybookDetailPage({
       </Badge>
       <h1 className="mt-3 text-3xl font-bold">{title}</h1>
       <p className="mt-2 text-slate-600">{summary}</p>
+      {playbook.lastReviewedAt && (
+        <p className="mt-2 text-xs text-slate-500">
+          {locale === "pt" ? "Última revisão" : "Last reviewed"}:{" "}
+          {playbook.lastReviewedAt.toLocaleDateString(locale === "pt" ? "pt-BR" : "en-US")}
+        </p>
+      )}
 
       <div className="prose prose-slate mt-8 max-w-none">
         {content.split("\n").map((line, i) => {
@@ -94,12 +104,43 @@ export default async function PlaybookDetailPage({
       <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 text-center">
         <p className="font-medium">{strings.playbooks.needHelp}</p>
         <p className="mt-1 text-sm text-slate-600">{strings.playbooks.needHelpDesc}</p>
-        <Link
-          href={`/services?category=${playbook.category.slug}`}
-          className="mt-4 inline-block rounded-lg bg-emerald-600 px-6 py-2.5 font-medium text-white hover:bg-emerald-700"
-        >
-          {strings.playbooks.hireSpecialist}
-        </Link>
+        <div className="mt-4 flex flex-wrap justify-center gap-3">
+          {playbook.relatedService && (
+            <Link
+              href={`/services/${playbook.relatedService.id}`}
+              className="inline-block rounded-lg bg-emerald-600 px-6 py-2.5 font-medium text-white hover:bg-emerald-700"
+            >
+              {pickLocale(locale, playbook.relatedService.title, playbook.relatedService.titleEn)}
+            </Link>
+          )}
+          {!playbook.relatedService && !playbook.relatedPackage && (
+            <Link
+              href={`/services?category=${playbook.category.slug}`}
+              className="inline-block rounded-lg bg-emerald-600 px-6 py-2.5 font-medium text-white hover:bg-emerald-700"
+            >
+              {strings.playbooks.hireSpecialist}
+            </Link>
+          )}
+          {playbook.relatedPackage && (
+            <Link
+              href={`/packages/${playbook.relatedPackage.slug}`}
+              className="inline-block rounded-lg border border-emerald-600 px-6 py-2.5 font-medium text-emerald-700"
+            >
+              {pickLocale(locale, playbook.relatedPackage.title, playbook.relatedPackage.titleEn)}
+            </Link>
+          )}
+        </div>
+        {playbook.officialLinks && playbook.officialLinks !== "[]" && (
+          <ul className="mt-4 text-sm text-slate-600">
+            {(JSON.parse(playbook.officialLinks) as { label: string; url: string }[]).map((link) => (
+              <li key={link.url}>
+                <a href={link.url} className="text-emerald-700 underline" target="_blank" rel="noreferrer">
+                  {link.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

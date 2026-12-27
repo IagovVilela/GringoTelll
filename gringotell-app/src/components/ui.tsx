@@ -135,6 +135,11 @@ export function MediaPreviewModal({
   onClose: () => void;
 }) {
   const [videoError, setVideoError] = useState(false);
+  const [seenPreview, setSeenPreview] = useState(`${open}:${url}`);
+  if (`${open}:${url}` !== seenPreview) {
+    setSeenPreview(`${open}:${url}`);
+    setVideoError(false);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -144,10 +149,6 @@ export function MediaPreviewModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
-
-  useEffect(() => {
-    if (open) setVideoError(false);
-  }, [open, url]);
 
   if (!open) return null;
 

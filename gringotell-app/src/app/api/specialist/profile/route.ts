@@ -7,6 +7,11 @@ import {
   specialistProfileSchema,
   specialistVerificationSchema,
 } from "@/lib/validations";
+import { sanitizeSpecialistProfile } from "@/lib/specialist-profile";
+
+const activeServices = {
+  where: { isActive: true, catalogStatus: "ACTIVE" as const },
+};
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -20,12 +25,16 @@ export async function GET() {
   const profile = await prisma.specialistProfile.findUnique({
     where: { userId: user.id },
     include: {
-      services: true,
+      services: activeServices,
       user: { select: { phone: true, email: true, name: true } },
     },
   });
 
-  return jsonSuccess({ profile });
+  if (!profile) return jsonSuccess({ profile: null });
+
+  return jsonSuccess({
+    profile: sanitizeSpecialistProfile(profile),
+  });
 }
 
 export async function PUT(request: NextRequest) {
@@ -60,13 +69,15 @@ export async function PUT(request: NextRequest) {
           categories: "",
         },
         include: {
-          services: true,
+          services: activeServices,
           user: { select: { phone: true, email: true, name: true } },
         },
       }),
     ]);
 
-    return jsonSuccess({ profile });
+    return jsonSuccess({
+      profile: sanitizeSpecialistProfile(profile),
+    });
   }
 
   const parsed = specialistProfileSchema.safeParse(body);
@@ -82,10 +93,12 @@ export async function PUT(request: NextRequest) {
       ...parsed.data,
     },
     include: {
-      services: true,
+      services: activeServices,
       user: { select: { phone: true, email: true, name: true } },
     },
   });
 
-  return jsonSuccess({ profile });
+  return jsonSuccess({
+    profile: sanitizeSpecialistProfile(profile),
+  });
 }

@@ -46,3 +46,7 @@ prisma/dev.db-journal
 # user uploads
 /public/uploads/*
 !/public/uploads/.gitkeep
+
+# private identity documents
+/storage/*
+!/storage/.gitkeep

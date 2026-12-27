@@ -1,14 +1,8 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import {
-  createSession,
-  destroySession,
-  getCurrentUser,
-  hashPassword,
-  verifyPassword,
-} from "@/lib/auth";
+import { createSession, getCurrentUser, hashPassword } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
-import { loginSchema, registerSchema } from "@/lib/validations";
+import { registerSchema } from "@/lib/validations";
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,7 +13,7 @@ export async function POST(request: NextRequest) {
       return jsonError(parsed.error.issues[0]?.message ?? "Invalid data");
     }
 
-    const { email, password, name, role, nationality, phone } = parsed.data;
+    const { email, password, name, role, nationality, phone, referralCode } = parsed.data;
 
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
@@ -35,6 +29,8 @@ export async function POST(request: NextRequest) {
         role,
         nationality,
         phone: phone || undefined,
+        referredByCode: referralCode || undefined,
+        referralCode: `gt-${Math.random().toString(36).slice(2, 8)}`,
         ...(role === "SPECIALIST"
           ? {
               specialistProfile: {

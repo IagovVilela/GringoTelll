@@ -8,6 +8,8 @@ import { t, pickLocale, categoryDisplayName } from "@/lib/i18n";
 import { Card, Badge } from "@/components/ui";
 import { BookingForm } from "@/components/BookingForm";
 import { Disclaimer } from "@/components/Disclaimer";
+import { isServiceBookable } from "@/lib/catalog";
+import { bookableSpecialistSelect } from "@/lib/specialist-profile";
 
 export default async function ServiceDetailPage({
   params,
@@ -24,12 +26,13 @@ export default async function ServiceDetailPage({
     include: {
       category: { select: { slug: true, name: true, nameEn: true } },
       specialist: {
-        include: { user: { select: { name: true } } },
+        select: bookableSpecialistSelect,
       },
     },
   });
 
-  if (!service) notFound();
+  if (!service || !service.isActive || service.catalogStatus !== "ACTIVE") notFound();
+  const bookable = isServiceBookable(service);
 
   const title = pickLocale(locale, service.title, service.titleEn);
   const description = pickLocale(
@@ -51,6 +54,16 @@ export default async function ServiceDetailPage({
           </Badge>
           <h1 className="mt-3 text-3xl font-bold">{title}</h1>
           <p className="mt-4 text-slate-600">{description}</p>
+          {service.scopeEn && (
+            <p className="mt-3 text-sm text-slate-600">
+              {pickLocale(locale, service.scopePt, service.scopeEn)}
+            </p>
+          )}
+          {service.regulatoryLimitEn && (
+            <p className="mt-2 text-sm text-amber-800">
+              {pickLocale(locale, service.regulatoryLimitPt, service.regulatoryLimitEn)}
+            </p>
+          )}
 
           <div className="mt-4">
             <Disclaimer category={service.category.slug} locale={locale} />
@@ -58,7 +71,11 @@ export default async function ServiceDetailPage({
 
           <Card className="mt-6">
             <h2 className="font-semibold">{strings.services.yourSpecialist}</h2>
-            <p className="mt-2 text-lg">{service.specialist.user.name}</p>
+            <p className="mt-2 text-lg">
+              <a href={`/specialists/${service.specialist.id}`} className="text-emerald-700 hover:underline">
+                {service.specialist.user.name}
+              </a>
+            </p>
             <p className="mt-1 text-sm text-slate-600">
               ★ {service.specialist.ratingAvg.toFixed(1)} (
               {service.specialist.ratingCount} {strings.services.reviews}) ·{" "}
@@ -93,6 +110,12 @@ export default async function ServiceDetailPage({
             <p className="mt-4 text-sm text-slate-600">
               {strings.services.foreignersOnly}
             </p>
+          ) : !bookable ? (
+            <p className="mt-4 text-sm text-slate-600">
+              {locale === "pt"
+                ? "Este serviço não está disponível para reserva agora."
+                : "This service is not bookable right now."}
+            </p>
           ) : (
             <div className="mt-4">
               <BookingForm
@@ -101,6 +124,7 @@ export default async function ServiceDetailPage({
                   title,
                   priceCents: service.priceCents,
                   durationMin: service.durationMin,
+                  specialistId: service.specialistId,
                   specialist: {
                     user: { name: service.specialist.user.name },
                     ratingAvg: service.specialist.ratingAvg,

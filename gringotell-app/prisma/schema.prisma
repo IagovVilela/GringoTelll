@@ -29,6 +29,7 @@ enum BookingStatus {
 
 enum PaymentStatus {
   PENDING
+  AUTHORIZED
   PAID
   REFUNDED
   FAILED
@@ -47,28 +48,63 @@ enum PayoutStatus {
   FAILED
 }
 
-model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
-  name         String
-  role         UserRole @default(FOREIGNER)
-  nationality  String?
-  phone        String?
-  isBanned     Boolean  @default(false)
-  bannedAt     DateTime?
-  banReason    String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+enum CatalogStatus {
+  ACTIVE
+  WAITLIST
+  RETIRED
+}
 
-  specialistProfile SpecialistProfile?
-  bookingsAsClient  Booking[]          @relation("ClientBookings")
-  reviewsWritten    Review[]           @relation("ReviewerReviews")
-  sessions          Session[]
-  auditLogs         AuditLog[]
+enum OperationalStatus {
+  ACTIVE
+  PAUSED
+  VACATION
+  FULL
+}
+
+enum PackageStepStatus {
+  PENDING
+  SCHEDULED
+  COMPLETED
+  SKIPPED
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  passwordHash   String
+  name           String
+  role           UserRole  @default(FOREIGNER)
+  nationality    String?
+  phone          String?
+  isBanned       Boolean   @default(false)
+  bannedAt       DateTime?
+  banReason      String?
+  referralCode   String?   @unique
+  referredByCode String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  specialistProfile     SpecialistProfile?
+  bookingsAsClient      Booking[]              @relation("ClientBookings")
+  packageBookings       PackageBooking[]       @relation("ClientPackageBookings")
+  reviewsWritten        Review[]               @relation("ReviewerReviews")
+  sessions              Session[]
+  auditLogs             AuditLog[]
+  arrivalPlans          ArrivalPlan[]
+  reportsFiled          Report[]               @relation("ReportsFiled")
+  policyAcceptances     PolicyAcceptance[]
+  documentAccessLogs    DocumentAccessLog[]
 
   @@index([role])
   @@index([isBanned])
+  @@index([referredByCode])
 }
 
 model Session {
@@ -85,99 +121,265 @@ model Session {
 }
 
 model SpecialistProfile {
-  id                 String             @id @default(cuid())
-  userId             String             @unique
-  bio                String
-  languages          String
-  city               String             @default("Rio de Janeiro")
-  categories         String
-  verificationStatus VerificationStatus @default(PENDING)
-  ratingAvg          Float              @default(0)
-  ratingCount        Int                @default(0)
-  idDocumentUrl      String?
-  videoIntroUrl      String?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  id                  String              @id @default(cuid())
+  userId              String              @unique
+  bio                 String
+  languages           String
+  city                String              @default("Rio de Janeiro")
+  categories          String
+  verificationStatus  VerificationStatus  @default(PENDING)
+  operationalStatus   OperationalStatus   @default(ACTIVE)
+  ratingAvg           Float               @default(0)
+  ratingCount         Int                 @default(0)
+  photoUrl            String?
+  neighborhoods       String              @default("")
+  verifiedAt          DateTime?
+  verifiedLanguages   Boolean             @default(false)
+  verifiedExperience  Boolean             @default(false)
+  idDocumentPath      String?
+  idDocumentUrl       String?
+  videoIntroUrl       String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  services Service[]
-  bookings Booking[] @relation("SpecialistBookings")
-  reviews  Review[]  @relation("SpecialistReviews")
-  payouts  Payout[]
+  user               User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  services           Service[]
+  bookings           Booking[]                     @relation("SpecialistBookings")
+  packageBookings    PackageBooking[]              @relation("SpecialistPackageBookings")
+  reviews            Review[]                      @relation("SpecialistReviews")
+  payouts            Payout[]
+  categoryApprovals  SpecialistCategoryApproval[]
+  availabilityRules  AvailabilityRule[]
+  availabilityBlocks AvailabilityBlock[]
+  reports            Report[]                      @relation("ReportsAgainstSpecialist")
 
   @@index([city])
   @@index([verificationStatus])
+  @@index([operationalStatus])
+}
+
+model SpecialistCategoryApproval {
+  id           String             @id @default(cuid())
+  specialistId String
+  categoryId   String
+  status       VerificationStatus @default(PENDING)
+  reviewedAt   DateTime?
+  notes        String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  specialist SpecialistProfile @relation(fields: [specialistId], references: [id], onDelete: Cascade)
+  category   Category          @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([specialistId, categoryId])
+  @@index([status])
 }
 
 model Category {
-  id        String   @id @default(cuid())
-  slug      String   @unique
-  name      String
-  nameEn    String
-  isActive  Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(cuid())
+  slug       String   @unique
+  name       String
+  nameEn     String
+  isActive   Boolean  @default(true)
+  isFeatured Boolean  @default(false)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  services  Service[]
-  playbooks Playbook[]
+  services           Service[]
+  playbooks          Playbook[]
+  categoryApprovals  SpecialistCategoryApproval[]
 
   @@index([isActive])
+  @@index([isFeatured])
   @@index([sortOrder])
 }
 
 model Service {
-  id            String   @id @default(cuid())
-  specialistId  String
-  title         String
-  titleEn       String
-  description   String
-  descriptionEn String
-  categoryId    String
-  priceCents    Int
-  durationMin   Int
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                  String        @id @default(cuid())
+  specialistId        String
+  title               String
+  titleEn             String
+  description         String
+  descriptionEn       String
+  scopePt             String        @default("")
+  scopeEn             String        @default("")
+  regulatoryLimitPt   String        @default("")
+  regulatoryLimitEn   String        @default("")
+  neighborhoods       String        @default("")
+  categoryId          String
+  priceCents          Int
+  durationMin         Int
+  isActive            Boolean       @default(true)
+  isFeatured          Boolean       @default(false)
+  catalogStatus       CatalogStatus @default(ACTIVE)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
 
   specialist SpecialistProfile @relation(fields: [specialistId], references: [id], onDelete: Cascade)
   category   Category          @relation(fields: [categoryId], references: [id])
   bookings   Booking[]
+  playbooks  Playbook[]        @relation("PlaybookRelatedService")
 
   @@index([categoryId])
   @@index([specialistId])
+  @@index([catalogStatus])
+  @@index([isFeatured])
 }
 
 model Booking {
-  id               String        @id @default(cuid())
-  clientId         String
-  specialistId     String
-  serviceId        String
-  scheduledAt      DateTime
-  status           BookingStatus @default(PENDING)
-  paymentStatus    PaymentStatus @default(PENDING)
-  stripeSessionId  String?
-  totalCents       Int
-  platformFeeCents Int
-  notes            String?
-  disputeStatus    DisputeStatus @default(NONE)
-  disputeNotes     String?
-  adminNotes       String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  id                           String        @id @default(cuid())
+  clientId                     String
+  specialistId                 String
+  serviceId                    String
+  scheduledAt                  DateTime
+  status                       BookingStatus @default(PENDING)
+  paymentStatus                PaymentStatus @default(PENDING)
+  stripeSessionId              String?
+  stripePaymentIntentId        String?
+  totalCents                   Int
+  platformFeeCents             Int
+  notes                        String?
+  disputeStatus                DisputeStatus @default(NONE)
+  disputeNotes                 String?
+  adminNotes                   String?
+  isDemo                       Boolean       @default(false)
+  authorizedAt                 DateTime?
+  paidAt                       DateTime?
+  expiresAt                    DateTime?
+  cancellationRequestedAt      DateTime?
+  cancellationReason           String?
+  clientConfirmedCompletionAt  DateTime?
+  policyVersion                String?
+  source                       String?
+  playbookSlug                 String?
+  specialistAcceptedAt         DateTime?
+  packageBookingStepId         String?       @unique
+  createdAt                    DateTime      @default(now())
+  updatedAt                    DateTime      @updatedAt
 
-  client     User              @relation("ClientBookings", fields: [clientId], references: [id])
-  specialist SpecialistProfile @relation("SpecialistBookings", fields: [specialistId], references: [id])
-  service    Service           @relation(fields: [serviceId], references: [id])
-  review     Review?
-  messages   Message[]
-  payouts    Payout[]
+  client             User               @relation("ClientBookings", fields: [clientId], references: [id])
+  specialist         SpecialistProfile  @relation("SpecialistBookings", fields: [specialistId], references: [id])
+  service            Service            @relation(fields: [serviceId], references: [id])
+  review             Review?
+  messages           Message[]
+  payouts            Payout[]
+  packageBookingStep PackageBookingStep? @relation(fields: [packageBookingStepId], references: [id])
+  reports            Report[]
 
   @@index([clientId])
   @@index([specialistId])
   @@index([status])
   @@index([disputeStatus])
   @@index([scheduledAt])
+  @@index([isDemo])
+  @@index([stripePaymentIntentId])
+}
+
+model Package {
+  id                 String   @id @default(cuid())
+  slug               String   @unique
+  title              String
+  titleEn            String
+  description        String
+  descriptionEn      String
+  includesPt         String
+  includesEn         String
+  excludesPt         String
+  excludesEn         String
+  priceCents         Int
+  durationLabelPt    String
+  durationLabelEn    String
+  isActive           Boolean  @default(true)
+  sortOrder          Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  steps     PackageStep[]
+  bookings  PackageBooking[]
+  playbooks Playbook[]       @relation("PlaybookRelatedPackage")
+
+  @@index([isActive])
+  @@index([sortOrder])
+}
+
+model PackageStep {
+  id            String @id @default(cuid())
+  packageId     String
+  sortOrder     Int
+  title         String
+  titleEn       String
+  description   String
+  descriptionEn String
+  durationMin   Int
+
+  package Package              @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  bookingSteps PackageBookingStep[]
+
+  @@index([packageId])
+}
+
+model PackageBooking {
+  id                          String        @id @default(cuid())
+  clientId                    String
+  specialistId                String
+  packageId                   String
+  scheduledAt                 DateTime
+  status                      BookingStatus @default(PENDING)
+  paymentStatus               PaymentStatus @default(PENDING)
+  stripeSessionId             String?
+  stripePaymentIntentId       String?
+  totalCents                  Int
+  platformFeeCents            Int
+  notes                       String?
+  disputeStatus               DisputeStatus @default(NONE)
+  disputeNotes                String?
+  adminNotes                  String?
+  isDemo                      Boolean       @default(false)
+  authorizedAt                DateTime?
+  paidAt                      DateTime?
+  expiresAt                   DateTime?
+  cancellationRequestedAt     DateTime?
+  cancellationReason          String?
+  clientConfirmedCompletionAt DateTime?
+  policyVersion               String?
+  source                      String?
+  specialistAcceptedAt        DateTime?
+  createdAt                   DateTime      @default(now())
+  updatedAt                   DateTime      @updatedAt
+
+  client     User               @relation("ClientPackageBookings", fields: [clientId], references: [id])
+  specialist SpecialistProfile  @relation("SpecialistPackageBookings", fields: [specialistId], references: [id])
+  package    Package            @relation(fields: [packageId], references: [id])
+  steps      PackageBookingStep[]
+  payouts    Payout[]
+
+  @@index([clientId])
+  @@index([specialistId])
+  @@index([status])
+  @@index([isDemo])
+}
+
+model PackageBookingStep {
+  id               String            @id @default(cuid())
+  packageBookingId String
+  packageStepId    String
+  status           PackageStepStatus @default(PENDING)
+  scheduledAt      DateTime?
+  summaryPt        String?
+  summaryEn        String?
+  pendingPt        String?
+  pendingEn        String?
+  completedAt      DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  packageBooking PackageBooking @relation(fields: [packageBookingId], references: [id], onDelete: Cascade)
+  packageStep    PackageStep    @relation(fields: [packageStepId], references: [id])
+  booking        Booking?
+
+  @@unique([packageBookingId, packageStepId])
+  @@index([packageBookingId])
 }
 
 model Message {
@@ -211,27 +413,175 @@ model Review {
 }
 
 model Playbook {
-  id         String   @id @default(cuid())
-  slug       String   @unique
-  title      String
-  titleEn    String
-  summary    String
-  summaryEn  String
-  categoryId String
-  content    String
-  contentEn  String
-  steps      String
-  stepsEn    String
-  estMinutes Int
-  city       String   @default("Rio de Janeiro")
-  published  Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id                String    @id @default(cuid())
+  slug              String    @unique
+  title             String
+  titleEn           String
+  summary           String
+  summaryEn         String
+  categoryId        String
+  content           String
+  contentEn         String
+  steps             String
+  stepsEn           String
+  estMinutes        Int
+  city              String    @default("Rio de Janeiro")
+  published         Boolean   @default(true)
+  lastReviewedAt    DateTime?
+  officialLinks     String    @default("[]")
+  relatedServiceId  String?
+  relatedPackageId  String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  category Category @relation(fields: [categoryId], references: [id])
+  category       Category @relation(fields: [categoryId], references: [id])
+  relatedService Service? @relation("PlaybookRelatedService", fields: [relatedServiceId], references: [id])
+  relatedPackage Package? @relation("PlaybookRelatedPackage", fields: [relatedPackageId], references: [id])
 
   @@index([categoryId])
   @@index([slug])
+}
+
+model AvailabilityRule {
+  id           String @id @default(cuid())
+  specialistId String
+  weekday      Int
+  startMinute  Int
+  endMinute    Int
+
+  specialist SpecialistProfile @relation(fields: [specialistId], references: [id], onDelete: Cascade)
+
+  @@index([specialistId, weekday])
+}
+
+model AvailabilityBlock {
+  id           String   @id @default(cuid())
+  specialistId String
+  startsAt     DateTime
+  endsAt       DateTime
+  reason       String?
+
+  specialist SpecialistProfile @relation(fields: [specialistId], references: [id], onDelete: Cascade)
+
+  @@index([specialistId, startsAt])
+}
+
+model ArrivalPlan {
+  id          String    @id @default(cuid())
+  userId      String?
+  guestToken  String    @unique
+  arrivalDate DateTime
+  stayReason  String
+  language    String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user  User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tasks ArrivalTask[]
+
+  @@index([userId])
+}
+
+model ArrivalTask {
+  id           String    @id @default(cuid())
+  planId       String
+  key          String
+  titlePt      String
+  titleEn      String
+  playbookSlug String?
+  serviceHint  String?
+  packageSlug  String?
+  completed    Boolean   @default(false)
+  completedAt  DateTime?
+  sortOrder    Int       @default(0)
+
+  plan ArrivalPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, key])
+  @@index([planId])
+}
+
+model Report {
+  id           String       @id @default(cuid())
+  reporterId   String
+  specialistId String?
+  bookingId    String?
+  reason       String
+  description  String
+  status       ReportStatus @default(OPEN)
+  adminNotes   String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  reporter   User               @relation("ReportsFiled", fields: [reporterId], references: [id])
+  specialist SpecialistProfile? @relation("ReportsAgainstSpecialist", fields: [specialistId], references: [id])
+  booking    Booking?           @relation(fields: [bookingId], references: [id])
+
+  @@index([status])
+  @@index([specialistId])
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(cuid())
+  name      String
+  path      String?
+  source    String?
+  entityId  String?
+  metadata  String?
+  isDemo    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([name, createdAt])
+  @@index([source])
+  @@index([isDemo])
+}
+
+model CancellationPolicy {
+  id              String   @id @default(cuid())
+  version         String   @unique
+  titleEn         String
+  titlePt         String
+  bodyEn          String
+  bodyPt          String
+  isPublished     Boolean  @default(false)
+  fullRefundHours Int?
+  partialRefundPct Int?
+  createdAt       DateTime @default(now())
+
+  acceptances PolicyAcceptance[]
+}
+
+model PolicyAcceptance {
+  id         String   @id @default(cuid())
+  userId     String
+  policyId   String
+  bookingId  String?
+  acceptedAt DateTime @default(now())
+
+  user   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  policy CancellationPolicy @relation(fields: [policyId], references: [id])
+
+  @@index([userId])
+  @@index([policyId])
+}
+
+model StripeEvent {
+  id          String   @id
+  type        String
+  processedAt DateTime @default(now())
+}
+
+model DocumentAccessLog {
+  id           String   @id @default(cuid())
+  actorId      String
+  specialistId String
+  documentType String
+  createdAt    DateTime @default(now())
+
+  actor User @relation(fields: [actorId], references: [id])
+
+  @@index([specialistId])
+  @@index([actorId])
 }
 
 model AuditLog {
@@ -251,20 +601,27 @@ model AuditLog {
 }
 
 model Payout {
-  id           String       @id @default(cuid())
-  specialistId String
-  bookingId    String?
-  amountCents  Int
-  status       PayoutStatus @default(PENDING)
-  notes        String?
-  paidAt       DateTime?
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id               String       @id @default(cuid())
+  specialistId     String
+  bookingId        String?
+  packageBookingId String?
+  amountCents      Int
+  status           PayoutStatus @default(PENDING)
+  notes            String?
+  receiptRef       String?
+  paidByAdminId    String?
+  eligibleAt       DateTime?
+  heldReason       String?
+  paidAt           DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
 
-  specialist SpecialistProfile @relation(fields: [specialistId], references: [id])
-  booking    Booking?          @relation(fields: [bookingId], references: [id])
+  specialist     SpecialistProfile @relation(fields: [specialistId], references: [id])
+  booking        Booking?          @relation(fields: [bookingId], references: [id])
+  packageBooking PackageBooking?   @relation(fields: [packageBookingId], references: [id])
 
   @@index([specialistId])
   @@index([status])
   @@index([bookingId])
+  @@index([packageBookingId])
 }

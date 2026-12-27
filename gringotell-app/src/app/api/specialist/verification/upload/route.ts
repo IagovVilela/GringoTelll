@@ -4,6 +4,8 @@ import path from "path";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
+import { savePrivateDocument } from "@/lib/storage";
+import { sanitizeSpecialistProfile } from "@/lib/specialist-profile";
 
 const ID_MIMES = new Set(["image/jpeg", "image/png", "application/pdf"]);
 const VIDEO_MIMES = new Set(["video/mp4", "video/webm"]);
@@ -51,37 +53,45 @@ export async function POST(request: NextRequest) {
     EXT_BY_MIME[file.type] ??
     (path.extname(file.name).toLowerCase() || (type === "id" ? ".bin" : ".mp4"));
   const safeName = `${type}-${Date.now()}${ext}`;
-  const userDir = path.join(
-    process.cwd(),
-    "public",
-    "uploads",
-    "verification",
-    user.id,
-  );
-
-  await mkdir(userDir, { recursive: true });
-
   const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(path.join(userDir, safeName), buffer);
 
-  const publicPath = `/uploads/verification/${user.id}/${safeName}`;
-  const updateField = type === "id" ? "idDocumentUrl" : "videoIntroUrl";
+  let idDocumentPath: string | undefined;
+  let videoIntroUrl: string | undefined;
+
+  if (type === "id") {
+    idDocumentPath = await savePrivateDocument(user.id, safeName, buffer);
+  } else {
+    const userDir = path.join(process.cwd(), "public", "uploads", "verification", user.id);
+    await mkdir(userDir, { recursive: true });
+    await writeFile(path.join(userDir, safeName), buffer);
+    videoIntroUrl = `/uploads/verification/${user.id}/${safeName}`;
+  }
 
   const profile = await prisma.specialistProfile.upsert({
     where: { userId: user.id },
-    update: { [updateField]: publicPath },
+    update: {
+      ...(idDocumentPath ? { idDocumentPath, idDocumentUrl: null } : {}),
+      ...(videoIntroUrl ? { videoIntroUrl } : {}),
+    },
     create: {
       userId: user.id,
       bio: "",
       languages: "",
       categories: "",
-      [updateField]: publicPath,
+      idDocumentPath,
+      videoIntroUrl,
     },
     include: {
-      services: true,
+      services: { where: { isActive: true, catalogStatus: "ACTIVE" } },
       user: { select: { phone: true, email: true, name: true } },
     },
   });
 
-  return jsonSuccess({ profile, url: publicPath });
+  return jsonSuccess({
+    profile: sanitizeSpecialistProfile(profile),
+    url:
+      type === "id"
+        ? `/api/specialist/verification/document?specialistId=${profile.id}`
+        : videoIntroUrl,
+  });
 }

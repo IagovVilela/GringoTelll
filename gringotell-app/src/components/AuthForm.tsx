@@ -28,6 +28,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             name: form.get("name"),
             role: selectedRole,
             nationality: form.get("nationality") || undefined,
+            referralCode: form.get("referralCode") || undefined,
             phone:
               selectedRole === "SPECIALIST"
                 ? (form.get("phone") as string)
@@ -109,6 +110,16 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             <input
               name="nationality"
               placeholder={s.nationalityPlaceholder}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">
+              {s.referralCode}
+            </label>
+            <input
+              name="referralCode"
+              placeholder={s.referralPlaceholder}
               className="w-full rounded-lg border border-slate-300 px-3 py-2"
             />
           </div>

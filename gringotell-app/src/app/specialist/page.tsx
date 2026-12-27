@@ -7,6 +7,7 @@ import { categoryDisplayName } from "@/lib/i18n";
 import { MaskedInput } from "@/components/MaskedInput";
 import { MediaPreviewModal, type MediaHint } from "@/components/ui";
 import { parseBRLInputToCents } from "@/lib/format-input";
+import { AvailabilityEditor } from "@/components/AvailabilityEditor";
 
 type Category = {
   id: string;
@@ -597,6 +598,8 @@ export default function SpecialistDashboard() {
           {s.addService}
         </button>
       </form>
+
+      <AvailabilityEditor />
 
       <div className="mt-6">
         <a href="/bookings" className="text-sm text-emerald-600 hover:underline">

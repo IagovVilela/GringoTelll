@@ -9,7 +9,6 @@ import {
 import {
   InputHTMLAttributes,
   useCallback,
-  useEffect,
   useState,
 } from "react";
 
@@ -51,10 +50,13 @@ export function MaskedInput({
   const [display, setDisplay] = useState(() =>
     formatInitial(mask, defaultValue),
   );
-
-  useEffect(() => {
+  const [seenDefault, setSeenDefault] = useState(defaultValue);
+  const [seenMask, setSeenMask] = useState(mask);
+  if (defaultValue !== seenDefault || mask !== seenMask) {
+    setSeenDefault(defaultValue);
+    setSeenMask(mask);
     setDisplay(formatInitial(mask, defaultValue));
-  }, [defaultValue, mask]);
+  }
 
   const applyFormat = useCallback(
     (raw: string) => {

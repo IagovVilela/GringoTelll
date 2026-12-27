@@ -8,6 +8,8 @@ import { Card, Badge } from "@/components/ui";
 import { ReviewForm } from "@/components/ReviewForm";
 import { BookingChat } from "@/components/BookingChat";
 import { BookingStatusActions } from "@/components/BookingStatusActions";
+import { BookingPilotActions } from "@/components/BookingPilotActions";
+import { PackageBookingsPanel } from "@/components/PackageBookingsPanel";
 import type { BookingStatus } from "@prisma/client";
 
 export default async function BookingsPage({
@@ -31,7 +33,10 @@ export default async function BookingsPage({
       service: true,
       client: { select: { name: true } },
       specialist: {
-        include: { user: { select: { name: true } } },
+        select: {
+          id: true,
+          user: { select: { name: true } },
+        },
       },
       review: true,
     },
@@ -70,7 +75,11 @@ export default async function BookingsPage({
                 <p className="mt-1 text-sm text-slate-500">
                   {new Date(booking.scheduledAt).toLocaleString(
                     locale === "pt" ? "pt-BR" : "en-US",
-                    { dateStyle: "medium", timeStyle: "short" },
+                    {
+                      timeZone: "America/Sao_Paulo",
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    },
                   )}
                 </p>
                 {booking.notes && (
@@ -94,11 +103,24 @@ export default async function BookingsPage({
               </div>
             </div>
 
-            <BookingStatusActions
+            <BookingPilotActions
               bookingId={booking.id}
-              currentStatus={booking.status}
               role={user.role}
+              status={booking.status}
+              paymentStatus={booking.paymentStatus}
+              isDemo={booking.isDemo}
+              clientConfirmed={Boolean(booking.clientConfirmedCompletionAt)}
+              cancellationRequested={Boolean(booking.cancellationRequestedAt)}
+              disputeStatus={booking.disputeStatus}
+              specialistAcceptedAt={booking.specialistAcceptedAt}
             />
+            {booking.status !== "PENDING" && (
+              <BookingStatusActions
+                bookingId={booking.id}
+                currentStatus={booking.status}
+                role={user.role}
+              />
+            )}
 
             {booking.status !== "CANCELLED" && (
               <BookingChat bookingId={booking.id} currentUserId={user.id} />
@@ -124,6 +146,8 @@ export default async function BookingsPage({
           <p className="text-center text-slate-500">{strings.bookings.empty}</p>
         )}
       </div>
+
+      <PackageBookingsPanel role={user.role} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { PrismaClient, DisputeStatus, UserRole, VerificationStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { spawnSync } from "node:child_process";
 
 const prisma = new PrismaClient();
 
@@ -1130,7 +1131,8 @@ async function main() {
       title: "Números de emergência no Brasil",
       titleEn: "Emergency numbers in Brazil",
       summary: "SAMU, bombeiros, polícia e quando ligar para cada um.",
-      summaryEn: "SAMU, fire department, police and when to call each.",
+      summaryEn:
+        "What to do in a medical emergency and which numbers to call: SAMU 192, police 190 and fire 193.",
       categoryId: categoryIds.SAFETY,
       estMinutes: 10,
       steps: JSON.stringify([
@@ -1199,6 +1201,15 @@ async function main() {
       where: { clientId: foreigner.id },
     });
 
+    await prisma.booking.updateMany({
+      where: {
+        clientId: foreigner.id,
+        stripeSessionId: null,
+        stripePaymentIntentId: null,
+      },
+      data: { isDemo: true },
+    });
+
     if (!existingBooking) {
       const scheduledAt = new Date();
       scheduledAt.setDate(scheduledAt.getDate() + 3);
@@ -1211,6 +1222,7 @@ async function main() {
           scheduledAt,
           status: "CONFIRMED",
           paymentStatus: "PAID",
+          isDemo: true,
           totalCents: firstService.priceCents,
           platformFeeCents: Math.round(firstService.priceCents * 0.2),
         },
@@ -1231,6 +1243,7 @@ async function main() {
           scheduledAt: completedAt,
           status: "COMPLETED",
           paymentStatus: "PAID",
+          isDemo: true,
           totalCents: 18000,
           platformFeeCents: 3600,
           disputeStatus: DisputeStatus.OPEN,
@@ -1254,6 +1267,13 @@ async function main() {
   console.log(`  Specialist (pending): ana@example.com — Mobilidade`);
   console.log(`  Password for all: password123`);
   console.log(`  Categories: ${CATEGORY_SEEDS.length} | Run /playbooks and /services to browse`);
+  const catalog = spawnSync("npx", ["tsx", "prisma/pilot-catalog.ts"], {
+    stdio: "inherit",
+    shell: true,
+  });
+  if (catalog.status !== 0) {
+    throw new Error("Pilot catalog sync failed");
+  }
 }
 
 main()

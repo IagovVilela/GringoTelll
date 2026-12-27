@@ -16,6 +16,7 @@ export const registerSchema = z
     role: z.enum(["FOREIGNER", "SPECIALIST"]),
     nationality: z.string().optional(),
     phone: z.string().optional(),
+    referralCode: z.string().max(40).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.role !== "SPECIALIST") return;
@@ -82,6 +83,17 @@ export const bookingSchema = z.object({
   serviceId: z.string(),
   scheduledAt: z.string().datetime(),
   notes: z.string().optional(),
+  source: z.string().optional(),
+  playbookSlug: z.string().optional(),
+  acceptedPolicy: z.boolean().optional(),
+});
+
+export const packageBookingSchema = z.object({
+  specialistId: z.string(),
+  scheduledAt: z.string().datetime(),
+  notes: z.string().optional(),
+  source: z.string().optional(),
+  acceptedPolicy: z.boolean().optional(),
 });
 
 export const reviewSchema = z.object({

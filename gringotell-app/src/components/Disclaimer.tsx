@@ -14,7 +14,9 @@ export function Disclaimer({
       ? strings.disclaimer.health
       : category === "BUREAUCRACY"
         ? strings.disclaimer.bureaucracy
-        : null;
+        : category === "WORK"
+          ? strings.disclaimer.work
+          : null;
 
   if (!text) return null;
 

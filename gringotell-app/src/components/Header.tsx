@@ -27,6 +27,9 @@ export async function Header() {
         </Link>
 
         <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
+          <Link href="/arrival" className="hover:text-emerald-700">
+            {strings.nav.arrival}
+          </Link>
           <Link href="/playbooks" className="hover:text-emerald-700">
             {strings.nav.guides}
           </Link>
@@ -80,6 +83,35 @@ export async function Header() {
           )}
         </div>
       </div>
+      <nav className="flex flex-wrap gap-3 border-t border-emerald-50 px-4 py-2 text-sm font-medium text-slate-600 md:hidden">
+        <Link href="/arrival" className="hover:text-emerald-700">
+          {strings.nav.arrival}
+        </Link>
+        <Link href="/playbooks" className="hover:text-emerald-700">
+          {strings.nav.guides}
+        </Link>
+        <Link href="/services" className="hover:text-emerald-700">
+          {strings.nav.services}
+        </Link>
+        <Link href="/packages" className="hover:text-emerald-700">
+          {strings.nav.packages}
+        </Link>
+        {user && (
+          <Link href="/bookings" className="hover:text-emerald-700">
+            {strings.nav.bookings}
+          </Link>
+        )}
+        {user?.role === "SPECIALIST" && (
+          <Link href="/specialist" className="hover:text-emerald-700">
+            {strings.nav.dashboard}
+          </Link>
+        )}
+        {user?.role === "ADMIN" && (
+          <Link href="/admin" className="hover:text-emerald-700">
+            {strings.nav.admin}
+          </Link>
+        )}
+      </nav>
     </header>
   );
 }

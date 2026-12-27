@@ -4,6 +4,8 @@ import { formatBRL } from "@/lib/config";
 import { getLocale } from "@/lib/locale";
 import { t, pickLocale, categoryDisplayName } from "@/lib/i18n";
 import { Card, Badge } from "@/components/ui";
+import { isServiceBookable } from "@/lib/catalog";
+import { bookableSpecialistSelect } from "@/lib/specialist-profile";
 
 export default async function ServicesPage({
   searchParams,
@@ -22,22 +24,26 @@ export default async function ServicesPage({
   const services = await prisma.service.findMany({
     where: {
       isActive: true,
+      catalogStatus: category ? "ACTIVE" : undefined,
       ...(category
         ? { category: { slug: category, isActive: true } }
-        : {}),
+        : { isFeatured: true, catalogStatus: "ACTIVE" }),
       specialist: {
         verificationStatus: "APPROVED",
+        operationalStatus: "ACTIVE",
         city: "Rio de Janeiro",
+        availabilityRules: { some: {} },
       },
     },
     include: {
       category: { select: { slug: true, name: true, nameEn: true } },
       specialist: {
-        include: { user: { select: { name: true } } },
+        select: bookableSpecialistSelect,
       },
     },
     orderBy: locale === "pt" ? { title: "asc" } : { titleEn: "asc" },
   });
+  const bookableServices = services.filter(isServiceBookable);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12">
@@ -71,7 +77,7 @@ export default async function ServicesPage({
       </div>
 
       <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {services.map((service) => (
+        {bookableServices.map((service) => (
           <Link key={service.id} href={`/services/${service.id}`}>
             <Card className="h-full transition hover:border-emerald-300 hover:shadow-md">
               <Badge variant="success">
@@ -97,7 +103,7 @@ export default async function ServicesPage({
         ))}
       </div>
 
-      {services.length === 0 && (
+      {bookableServices.length === 0 && (
         <div className="mt-8 text-center">
           <p className="text-slate-500">
             {category ? strings.services.emptyCategory : strings.services.empty}

@@ -18,12 +18,13 @@ export const translations = {
       privacy: "Privacy",
       terms: "Terms",
       whatsapp: "WhatsApp",
+      arrival: "Arrival list",
     },
     home: {
       pilot: "Pilot",
       heroDesc:
-        "Book verified Brazilian specialists for healthcare, bureaucracy, and daily life. Free guides + human help when you need it.",
-      ctaServices: "Browse services",
+        "Arrive in Rio with a verified local beside you for CPF, bank, SIM, Pix and your first clinic visit — without relying on WhatsApp groups.",
+      ctaServices: "See arrival services",
       ctaGuides: "Free guides",
       statPlaybooks: "Free playbooks",
       statPlaybooksDesc: "Step-by-step guides for CPF, doctors, banking and more.",
@@ -37,7 +38,7 @@ export const translations = {
       do: "Do",
       doDesc: "Book a verified specialist to execute with you.",
       trust: "Trust",
-      trustDesc: "Pay securely, review, and build your local network.",
+      trustDesc: "Pay on the platform after the specialist accepts, then review the service.",
       first30: "First 30 Days pack",
       first30Desc:
         "CPF + bank account + SIM card + first doctor visit — one dedicated specialist.",
@@ -105,6 +106,8 @@ export const translations = {
       specialist: "Brazilian specialist",
       nationality: "Nationality (optional)",
       nationalityPlaceholder: "e.g. USA, Germany",
+      referralCode: "Referral code (optional)",
+      referralPlaceholder: "e.g. gt-ab12cd",
       email: "Email",
       password: "Password",
       wait: "Please wait...",
@@ -119,7 +122,7 @@ export const translations = {
     packages: {
       title: "Packages",
       subtitle:
-        "Fixed-price bundles for newcomers in Rio de Janeiro. One specialist, everything handled.",
+        "Bookable arrival packages in Rio. One specialist follows every step.",
       mostPopular: "Most popular",
       bookNow: "Book now",
       viewServices: "View services",
@@ -127,11 +130,11 @@ export const translations = {
     partners: {
       title: "Partner with GringoTell",
       subtitle:
-        "Help your community navigate life in Brazil. B2B partnerships for universities, coworkings, and companies.",
+        "Share free Rio arrival guides with your community. Paid accompaniment stays on GringoTell.",
       whyPartner: "Why partner?",
       interested: "Interested in partnering?",
       contactDesc:
-        "Contact us to discuss referral programs, corporate plans, or white-label solutions.",
+        "Contact us to share a referral code with your community.",
       backHome: "Back to home",
     },
     footer: {
@@ -446,6 +449,8 @@ export const translations = {
         "GringoTell assistants facilitate appointments and translation. They do not provide medical diagnosis or treatment.",
       bureaucracy:
         "GringoTell provides informational guidance and accompaniment. This is not legal advice. Consult a licensed attorney for immigration matters.",
+      work:
+        "Employment conversations are accompaniment and interpretation only. GringoTell does not provide legal analysis.",
     },
     common: {
       health: "Health",
@@ -471,12 +476,13 @@ export const translations = {
       privacy: "Privacidade",
       terms: "Termos",
       whatsapp: "WhatsApp",
+      arrival: "Lista de chegada",
     },
     home: {
       pilot: "Piloto",
       heroDesc:
-        "Contrate especialistas brasileiros verificados para saúde, burocracia e vida cotidiana. Guias gratuitos + ajuda humana quando precisar.",
-      ctaServices: "Ver serviços",
+        "Chegue ao Rio com um brasileiro verificado ao seu lado para CPF, banco, chip, Pix e a primeira consulta — sem depender de grupo de WhatsApp.",
+      ctaServices: "Ver serviços de chegada",
       ctaGuides: "Guias gratuitos",
       statPlaybooks: "Playbooks gratuitos",
       statPlaybooksDesc: "Guias passo a passo para CPF, médicos, banco e mais.",
@@ -560,6 +566,8 @@ export const translations = {
       specialist: "Especialista brasileiro",
       nationality: "Nacionalidade (opcional)",
       nationalityPlaceholder: "ex: EUA, Alemanha",
+      referralCode: "Código de indicação (opcional)",
+      referralPlaceholder: "ex: gt-ab12cd",
       email: "E-mail",
       password: "Senha",
       wait: "Aguarde...",
@@ -574,7 +582,7 @@ export const translations = {
     packages: {
       title: "Pacotes",
       subtitle:
-        "Pacotes com preço fixo para recém-chegados no Rio de Janeiro. Um especialista, tudo resolvido.",
+        "Pacotes de chegada reserváveis no Rio. Um especialista acompanha todas as etapas.",
       mostPopular: "Mais popular",
       bookNow: "Agendar agora",
       viewServices: "Ver serviços",
@@ -582,11 +590,11 @@ export const translations = {
     partners: {
       title: "Seja parceiro do GringoTell",
       subtitle:
-        "Ajude sua comunidade a viver no Brasil. Parcerias B2B com universidades, coworkings e empresas.",
+        "Compartilhe guias gratuitos de chegada no Rio com sua comunidade. O acompanhamento pago fica no GringoTell.",
       whyPartner: "Por que ser parceiro?",
       interested: "Interessado em parceria?",
       contactDesc:
-        "Entre em contato para discutir programas de indicação, planos corporativos ou white-label.",
+        "Entre em contato para compartilhar um código de indicação com sua comunidade.",
       backHome: "Voltar ao início",
     },
     footer: {
@@ -902,6 +910,8 @@ export const translations = {
         "Assistentes GringoTell facilitam agendamentos e tradução. Não fornecem diagnóstico ou tratamento médico.",
       bureaucracy:
         "O GringoTell oferece orientação informativa e acompanhamento. Não é assessoria jurídica. Consulte um advogado para questões de imigração.",
+      work:
+        "Conversas de trabalho são só acompanhamento e tradução. O GringoTell não faz análise jurídica.",
     },
     common: {
       health: "Saúde",

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
+import { sanitizeSpecialistProfile } from "@/lib/specialist-profile";
 
 export async function GET() {
   const user = await requireAdmin();
@@ -20,14 +21,18 @@ export async function GET() {
     specialists: await prisma.specialistProfile.count({
       where: { verificationStatus: "APPROVED" },
     }),
-    bookings: await prisma.booking.count(),
+    bookings: await prisma.booking.count({ where: { isDemo: false } }),
+    demoBookings: await prisma.booking.count({ where: { isDemo: true } }),
     revenue: await prisma.booking.aggregate({
-      where: { paymentStatus: "PAID" },
+      where: { paymentStatus: "PAID", isDemo: false },
       _sum: { totalCents: true },
     }),
   };
 
-  return jsonSuccess({ pendingSpecialists, stats });
+  return jsonSuccess({
+    pendingSpecialists: pendingSpecialists.map((profile) => sanitizeSpecialistProfile(profile)),
+    stats,
+  });
 }
 
 export async function PATCH(request: NextRequest) {
@@ -46,12 +51,15 @@ export async function PATCH(request: NextRequest) {
 
   const profile = await prisma.specialistProfile.update({
     where: { id: specialistId },
-    data: { verificationStatus: status },
+    data: {
+      verificationStatus: status,
+      ...(status === "APPROVED" ? { verifiedAt: new Date() } : {}),
+    },
   });
 
   await logAudit(admin.id, "UPDATE_SPECIALIST", "SpecialistProfile", specialistId, {
     verificationStatus: status,
   });
 
-  return jsonSuccess({ profile });
+  return jsonSuccess({ profile: sanitizeSpecialistProfile(profile) });
 }

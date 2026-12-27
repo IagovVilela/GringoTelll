@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
+import { sanitizeSpecialistProfile } from "@/lib/specialist-profile";
 import type { VerificationStatus } from "@prisma/client";
 
 export async function GET(request: NextRequest) {
@@ -17,12 +18,15 @@ export async function GET(request: NextRequest) {
     include: {
       user: { select: { id: true, name: true, email: true, phone: true } },
       services: { select: { id: true, title: true, isActive: true } },
+      categoryApprovals: { include: { category: true } },
       _count: { select: { bookings: true } },
     },
     orderBy: { createdAt: "desc" },
   });
 
-  return jsonSuccess({ specialists });
+  return jsonSuccess({
+    specialists: specialists.map((profile) => sanitizeSpecialistProfile(profile)),
+  });
 }
 
 export async function PATCH(request: NextRequest) {
@@ -30,12 +34,32 @@ export async function PATCH(request: NextRequest) {
   if (admin instanceof Response) return admin;
 
   const body = await request.json();
-  const { specialistId, status, idDocumentUrl, videoIntroUrl } = body as {
+  const { specialistId, status, idDocumentUrl, videoIntroUrl, categoryId, categoryStatus, operationalStatus } = body as {
     specialistId?: string;
     status?: VerificationStatus;
     idDocumentUrl?: string;
     videoIntroUrl?: string;
+    categoryId?: string;
+    categoryStatus?: VerificationStatus;
+    operationalStatus?: "ACTIVE" | "PAUSED" | "VACATION" | "FULL";
   };
+
+  if (specialistId && categoryId && categoryStatus) {
+    const approval = await prisma.specialistCategoryApproval.upsert({
+      where: { specialistId_categoryId: { specialistId, categoryId } },
+      update: { status: categoryStatus, reviewedAt: new Date() },
+      create: {
+        specialistId,
+        categoryId,
+        status: categoryStatus,
+        reviewedAt: new Date(),
+      },
+    });
+    await logAudit(admin.id, "UPDATE_SPECIALIST_CATEGORY", "SpecialistCategoryApproval", approval.id, {
+      categoryStatus,
+    });
+    return jsonSuccess({ approval });
+  }
 
   if (!specialistId) {
     return jsonError("specialistId required");
@@ -45,9 +69,15 @@ export async function PATCH(request: NextRequest) {
     verificationStatus?: VerificationStatus;
     idDocumentUrl?: string;
     videoIntroUrl?: string;
+    verifiedAt?: Date;
+    operationalStatus?: "ACTIVE" | "PAUSED" | "VACATION" | "FULL";
   } = {};
 
-  if (status) data.verificationStatus = status;
+  if (status) {
+    data.verificationStatus = status;
+    if (status === "APPROVED") data.verifiedAt = new Date();
+  }
+  if (operationalStatus) data.operationalStatus = operationalStatus;
   if (idDocumentUrl !== undefined) data.idDocumentUrl = idDocumentUrl;
   if (videoIntroUrl !== undefined) data.videoIntroUrl = videoIntroUrl;
 
@@ -65,5 +95,5 @@ export async function PATCH(request: NextRequest) {
 
   await logAudit(admin.id, "UPDATE_SPECIALIST", "SpecialistProfile", specialistId, data);
 
-  return jsonSuccess({ profile });
+  return jsonSuccess({ profile: sanitizeSpecialistProfile(profile) });
 }

@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
 import type { BookingStatus, DisputeStatus } from "@prisma/client";
+import { refundPayment } from "@/lib/payments";
+import { omitPrivateSpecialistFields } from "@/lib/specialist-profile";
 
 export async function GET(request: NextRequest) {
   const admin = await requireAdmin();
@@ -41,7 +43,12 @@ export async function GET(request: NextRequest) {
     take: 100,
   });
 
-  return jsonSuccess({ bookings });
+  return jsonSuccess({
+    bookings: bookings.map((booking) => ({
+      ...booking,
+      specialist: omitPrivateSpecialistFields(booking.specialist),
+    })),
+  });
 }
 
 export async function PATCH(request: NextRequest) {
@@ -59,6 +66,13 @@ export async function PATCH(request: NextRequest) {
 
   if (!bookingId) {
     return jsonError("bookingId required");
+  }
+
+  if (status === "CANCELLED") {
+    const existing = await prisma.booking.findUnique({ where: { id: bookingId } });
+    if (existing && !existing.isDemo && existing.stripePaymentIntentId) {
+      await refundPayment(existing.stripePaymentIntentId);
+    }
   }
 
   const data: {

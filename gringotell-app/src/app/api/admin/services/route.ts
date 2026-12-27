@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
 import { serviceSchema } from "@/lib/validations";
+import { omitPrivateSpecialistFields } from "@/lib/specialist-profile";
 
 const categorySelect = { slug: true, name: true, nameEn: true };
 
@@ -24,7 +25,12 @@ export async function GET(request: NextRequest) {
     orderBy: { createdAt: "desc" },
   });
 
-  return jsonSuccess({ services });
+  return jsonSuccess({
+    services: services.map((service) => ({
+      ...service,
+      specialist: omitPrivateSpecialistFields(service.specialist),
+    })),
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -79,7 +85,15 @@ export async function POST(request: NextRequest) {
     title: service.title,
   });
 
-  return jsonSuccess({ service }, 201);
+  return jsonSuccess(
+    {
+      service: {
+        ...service,
+        specialist: omitPrivateSpecialistFields(service.specialist),
+      },
+    },
+    201,
+  );
 }
 
 export async function PATCH(request: NextRequest) {
@@ -148,7 +162,12 @@ export async function PATCH(request: NextRequest) {
 
   await logAudit(admin.id, "UPDATE_SERVICE", "Service", serviceId, data);
 
-  return jsonSuccess({ service });
+  return jsonSuccess({
+    service: {
+      ...service,
+      specialist: omitPrivateSpecialistFields(service.specialist),
+    },
+  });
 }
 
 export async function DELETE(request: NextRequest) {

@@ -1,21 +1,60 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { APP_CONFIG } from "@/lib/config";
+import { APP_CONFIG, formatBRL } from "@/lib/config";
 import { getLocale } from "@/lib/locale";
-import { t } from "@/lib/i18n";
+import { t, pickLocale } from "@/lib/i18n";
 import { Card, Badge } from "@/components/ui";
+import { isStripeConfigured } from "@/lib/stripe";
+import { isDemoMode } from "@/lib/demo";
+import { isServiceBookable } from "@/lib/catalog";
+import { bookableSpecialistSelect } from "@/lib/specialist-profile";
 
 export default async function HomePage() {
   const locale = await getLocale();
   const strings = t(locale);
+  const isPt = locale === "pt";
 
-  const [serviceCount, playbookCount, specialistCount] = await Promise.all([
-    prisma.service.count({ where: { isActive: true } }),
+  const [playbookCount, specialistCount, featuredServices, packages] = await Promise.all([
     prisma.playbook.count({ where: { published: true } }),
-    prisma.specialistProfile.count({ where: { verificationStatus: "APPROVED" } }),
+    prisma.specialistProfile.count({
+      where: {
+        verificationStatus: "APPROVED",
+        operationalStatus: "ACTIVE",
+        availabilityRules: { some: {} },
+      },
+    }),
+    prisma.service.findMany({
+      where: {
+        isActive: true,
+        isFeatured: true,
+        catalogStatus: "ACTIVE",
+        specialist: {
+          verificationStatus: "APPROVED",
+          operationalStatus: "ACTIVE",
+          availabilityRules: { some: {} },
+          categoryApprovals: { some: { status: "APPROVED" } },
+        },
+      },
+      include: {
+        category: true,
+        specialist: {
+          select: bookableSpecialistSelect,
+        },
+      },
+      orderBy: { priceCents: "asc" },
+    }),
+    prisma.package.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: "asc" },
+    }),
   ]);
+  const bookableFeatured = featuredServices.filter(isServiceBookable);
+  const featuredServiceCount = bookableFeatured.length;
+  const featuredPreview = bookableFeatured.slice(0, 6);
 
-  const tagline = locale === "pt" ? APP_CONFIG.taglinePt : APP_CONFIG.tagline;
+  const tagline = isPt
+    ? "Chegada acompanhada no Rio"
+    : "Assisted arrival in Rio";
 
   return (
     <div>
@@ -26,26 +65,70 @@ export default async function HomePage() {
               {strings.home.pilot}: {APP_CONFIG.pilotCity}
             </span>
           </Badge>
-          <h1 className="mt-4 max-w-2xl text-4xl font-bold tracking-tight md:text-5xl">
+          <h1 className="mt-4 max-w-3xl text-4xl font-bold tracking-tight md:text-5xl">
             {tagline}
           </h1>
-          <p className="mt-4 max-w-xl text-lg text-emerald-50">
-            {strings.home.heroDesc}
+          <p className="mt-4 max-w-2xl text-lg text-emerald-50">{strings.home.heroDesc}</p>
+          <p className="mt-3 max-w-2xl text-sm text-emerald-100">
+            {isPt
+              ? "Para estudantes, nômades e expatriados sem relocation. O especialista acompanha e traduz; não presta serviço médico, jurídico ou de imigração."
+              : "For students, nomads and expats without relocation. The specialist accompanies and interprets; they do not provide medical, legal or immigration services."}
           </p>
           <div className="mt-8 flex flex-wrap gap-4">
             <Link
-              href="/services"
+              href="/packages"
               className="rounded-lg bg-white px-6 py-3 font-medium text-emerald-700 hover:bg-emerald-50"
             >
-              {strings.home.ctaServices}
+              {strings.home.viewPackages}
             </Link>
             <Link
-              href="/playbooks"
+              href="/arrival"
               className="rounded-lg border border-white/40 px-6 py-3 font-medium text-white hover:bg-white/10"
             >
-              {strings.home.ctaGuides}
+              {strings.nav.arrival}
             </Link>
           </div>
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-4 py-16">
+        <h2 className="text-2xl font-bold">{isPt ? "Pacotes de chegada" : "Arrival packages"}</h2>
+        <div className="mt-6 grid gap-6 md:grid-cols-3">
+          {packages.map((pkg) => (
+            <Card key={pkg.id}>
+              <h3 className="text-lg font-semibold">{pickLocale(locale, pkg.title, pkg.titleEn)}</h3>
+              <p className="mt-2 text-sm text-slate-600">
+                {pickLocale(locale, pkg.description, pkg.descriptionEn)}
+              </p>
+              <p className="mt-4 text-xl font-bold text-emerald-700">{formatBRL(pkg.priceCents)}</p>
+              <Link href={`/packages/${pkg.slug}`} className="mt-4 inline-block text-sm font-medium text-emerald-700">
+                {strings.packages.bookNow}
+              </Link>
+            </Card>
+          ))}
+        </div>
+      </section>
+
+      <section className="bg-white py-16">
+        <div className="mx-auto max-w-6xl px-4">
+          <h2 className="text-2xl font-bold">{isPt ? "Serviços de chegada" : "Arrival services"}</h2>
+          <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {featuredPreview.map((service) => (
+              <Link key={service.id} href={`/services/${service.id}`}>
+                <Card>
+                  <p className="font-semibold">{pickLocale(locale, service.title, service.titleEn)}</p>
+                  <p className="mt-2 text-sm text-slate-600">{formatBRL(service.priceCents)}</p>
+                </Card>
+              </Link>
+            ))}
+          </div>
+          {featuredPreview.length === 0 && (
+            <p className="mt-4 text-slate-600">
+              {isPt
+                ? "Ainda não há especialistas disponíveis neste recorte. Veja os guias gratuitos."
+                : "No specialists are currently available in this slice. Read the free guides."}
+            </p>
+          )}
         </div>
       </section>
 
@@ -54,67 +137,29 @@ export default async function HomePage() {
           <Card>
             <p className="text-3xl font-bold text-emerald-600">{playbookCount}</p>
             <p className="mt-1 font-medium">{strings.home.statPlaybooks}</p>
-            <p className="mt-2 text-sm text-slate-600">
-              {strings.home.statPlaybooksDesc}
-            </p>
           </Card>
           <Card>
-            <p className="text-3xl font-bold text-emerald-600">{serviceCount}</p>
-            <p className="mt-1 font-medium">{strings.home.statServices}</p>
-            <p className="mt-2 text-sm text-slate-600">
-              {strings.home.statServicesDesc}
-            </p>
+            <p className="text-3xl font-bold text-emerald-600">{featuredServiceCount}</p>
+            <p className="mt-1 font-medium">{isPt ? "Serviços em destaque" : "Featured services"}</p>
           </Card>
           <Card>
             <p className="text-3xl font-bold text-emerald-600">{specialistCount}</p>
             <p className="mt-1 font-medium">{strings.home.statSpecialists}</p>
-            <p className="mt-2 text-sm text-slate-600">
-              {strings.home.statSpecialistsDesc}
-            </p>
           </Card>
         </div>
-      </section>
-
-      <section className="bg-white py-16">
-        <div className="mx-auto max-w-6xl px-4">
-          <h2 className="text-2xl font-bold text-slate-900">
-            {strings.home.howItWorks}
-          </h2>
-          <div className="mt-8 grid gap-8 md:grid-cols-3">
-            {[
-              { step: "1", title: strings.home.know, desc: strings.home.knowDesc },
-              { step: "2", title: strings.home.do, desc: strings.home.doDesc },
-              { step: "3", title: strings.home.trust, desc: strings.home.trustDesc },
-            ].map((item) => (
-              <div key={item.step} className="flex gap-4">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 font-bold text-emerald-700">
-                  {item.step}
-                </span>
-                <div>
-                  <h3 className="font-semibold">{item.title}</h3>
-                  <p className="mt-1 text-sm text-slate-600">{item.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-6xl px-4 py-16">
-        <h2 className="text-2xl font-bold">{strings.home.first30}</h2>
-        <p className="mt-2 text-slate-600">{strings.home.first30Desc}</p>
-        <Card className="mt-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <p className="text-lg font-semibold">{strings.home.newcomerTitle}</p>
-            <p className="text-sm text-slate-600">{strings.home.newcomerDesc}</p>
-          </div>
-          <Link
-            href="/packages"
-            className="mt-4 inline-block rounded-lg bg-emerald-600 px-6 py-3 text-center font-medium text-white hover:bg-emerald-700"
-          >
-            {strings.home.viewPackages}
-          </Link>
-        </Card>
+        <p className="mt-6 text-sm text-slate-600">
+          {isStripeConfigured()
+            ? isPt
+              ? "Pagamento com cartão via Stripe, cobrado só depois do aceite do especialista."
+              : "Card payment via Stripe, charged only after the specialist accepts."
+            : isDemoMode()
+              ? isPt
+                ? "Ambiente de demonstração: reservas locais não são vendas reais."
+                : "Demo environment: local bookings are not real sales."
+              : isPt
+                ? "Pagamentos ainda não estão ativos."
+                : "Payments are not active yet."}
+        </p>
       </section>
     </div>
   );

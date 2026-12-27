@@ -1,7 +1,7 @@
 export const APP_CONFIG = {
   name: "GringoTell",
-  tagline: "Live in Brazil, not just visit.",
-  taglinePt: "Viva no Brasil, não só visite.",
+  tagline: "Assisted arrival in Rio.",
+  taglinePt: "Chegada acompanhada no Rio.",
   pilotCity: "Rio de Janeiro",
   /** Reference slugs for pilot launch; live labels come from the Category table. */
   pilotCategories: [
@@ -17,6 +17,9 @@ export const APP_CONFIG = {
   platformFeePercent: 20,
   currency: "BRL",
   whatsappNumber: "+5521999999999",
+  timezone: "America/Sao_Paulo",
+  featuredCategories: ["HEALTH", "BUREAUCRACY"] as const,
+  payoutHoldHours: 48,
 } as const;
 
 export const CATEGORY_LABELS: Record<string, { en: string; pt: string }> = {

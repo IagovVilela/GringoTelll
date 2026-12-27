@@ -33,7 +33,9 @@ export function BookingChat({
   }
 
   useEffect(() => {
-    loadMessages();
+    queueMicrotask(() => {
+      void loadMessages();
+    });
     const interval = setInterval(loadMessages, 5000);
     return () => clearInterval(interval);
   }, [bookingId]);
