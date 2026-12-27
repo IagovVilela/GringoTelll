@@ -20,7 +20,7 @@
     "db:migrate-categories": "node --experimental-sqlite prisma/migrate-categories.mjs && prisma db push",
     "db:reset": "prisma db push --force-reset && npm run db:seed",
     "postinstall": "prisma generate",
-    "railway:release": "prisma db push && npm run db:seed"
+    "railway:release": "prisma db push --accept-data-loss && npm run db:seed"
   },
   "prisma": {
     "seed": "npx tsx prisma/seed.ts"
