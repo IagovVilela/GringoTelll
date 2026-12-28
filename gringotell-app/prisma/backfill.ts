@@ -1,5 +1,6 @@
+import path from "path";
 import { PrismaClient } from "@prisma/client";
-import { intervalsOverlap } from "../src/lib/scheduling";
+import { assignPackageMeetings } from "../src/lib/scheduling";
 
 const prisma = new PrismaClient();
 
@@ -19,67 +20,16 @@ async function backfillRequestSentAt() {
   return { bookingCount, packageCount };
 }
 
-async function occupies(
-  specialistId: string,
-  start: Date,
-  end: Date,
-  ignorePackageBookingId: string,
-) {
-  const [bookings, packages] = await Promise.all([
-    prisma.booking.findMany({
-      where: { specialistId, status: { not: "CANCELLED" } },
-      include: { service: { select: { durationMin: true } } },
-    }),
-    prisma.packageBooking.findMany({
-      where: {
-        specialistId,
-        status: { not: "CANCELLED" },
-        id: { not: ignorePackageBookingId },
-      },
-      include: {
-        steps: { include: { packageStep: { select: { durationMin: true } } } },
-        package: { include: { steps: { select: { durationMin: true } } } },
-      },
-    }),
-  ]);
-
-  const busy = [
-    ...bookings.map((booking) => ({
-      start: booking.scheduledAt,
-      end: new Date(booking.scheduledAt.getTime() + booking.service.durationMin * 60_000),
-    })),
-    ...packages.flatMap((booking) => {
-      const scheduled = booking.steps.filter((step) => step.scheduledAt);
-      if (scheduled.length > 0) {
-        return scheduled.map((step) => ({
-          start: step.scheduledAt as Date,
-          end: new Date(
-            (step.scheduledAt as Date).getTime() + step.packageStep.durationMin * 60_000,
-          ),
-        }));
-      }
-      const duration = booking.package.steps.reduce((sum, step) => sum + step.durationMin, 0);
-      return [
-        {
-          start: booking.scheduledAt,
-          end: new Date(booking.scheduledAt.getTime() + duration * 60_000),
-        },
-      ];
-    }),
-  ];
-
-  return busy.some((item) => intervalsOverlap({ start, end }, item));
-}
-
-async function backfillPackageStepSchedules() {
+export async function backfillPackageStepSchedules(onlyIds?: string[]) {
   const bookings = await prisma.packageBooking.findMany({
+    where: onlyIds ? { id: { in: onlyIds } } : undefined,
     include: {
       steps: { include: { packageStep: true } },
     },
   });
 
   let filled = 0;
-  const pending: string[] = [];
+  const pending: { id: string; reason: string }[] = [];
 
   for (const booking of bookings) {
     const steps = [...booking.steps].sort(
@@ -87,39 +37,53 @@ async function backfillPackageStepSchedules() {
     );
     if (steps.length === 0 || steps.every((step) => step.scheduledAt)) continue;
     if (steps.some((step) => step.scheduledAt)) {
-      pending.push(booking.id);
+      pending.push({
+        id: booking.id,
+        reason: "Some package meetings already have a scheduled time",
+      });
       continue;
     }
 
-    let cursor = booking.scheduledAt;
-    const planned: { id: string; scheduledAt: Date; durationMin: number }[] = [];
-    let conflict = false;
-    for (const step of steps) {
-      const start = cursor;
-      const end = new Date(start.getTime() + step.packageStep.durationMin * 60_000);
-      if (await occupies(booking.specialistId, start, end, booking.id)) {
-        conflict = true;
-        break;
+    try {
+      const planned = await prisma.$transaction(async (tx) =>
+        assignPackageMeetings({
+          specialistId: booking.specialistId,
+          firstStart: booking.scheduledAt,
+          steps: steps.map((step) => ({
+            id: step.packageStepId,
+            durationMin: step.packageStep.durationMin,
+          })),
+          tx,
+          ignorePackageBookingId: booking.id,
+        }),
+      );
+
+      for (const meeting of planned) {
+        const step = steps.find((item) => item.packageStepId === meeting.packageStepId);
+        if (!step) continue;
+        await prisma.packageBookingStep.update({
+          where: { id: step.id },
+          data: {
+            scheduledAt: meeting.scheduledAt,
+            status:
+              step.status === "COMPLETED" || step.status === "SKIPPED"
+                ? step.status
+                : booking.status === "COMPLETED"
+                  ? "COMPLETED"
+                  : "SCHEDULED",
+          },
+        });
+        filled += 1;
       }
-      planned.push({ id: step.id, scheduledAt: start, durationMin: step.packageStep.durationMin });
-      cursor = end;
-    }
-
-    if (conflict) {
-      pending.push(booking.id);
-      continue;
-    }
-
-    for (const item of planned) {
-      await prisma.packageBookingStep.update({
-        where: { id: item.id },
-        data: {
-          scheduledAt: item.scheduledAt,
-          status: booking.status === "COMPLETED" ? "COMPLETED" : "SCHEDULED",
-        },
+    } catch (error) {
+      pending.push({
+        id: booking.id,
+        reason:
+          error instanceof Error
+            ? error.message
+            : "Could not place every package meeting without overlapping another booking",
       });
     }
-    filled += planned.length;
   }
 
   return { filled, pending };
@@ -140,11 +104,17 @@ async function main() {
   );
 }
 
-main()
-  .catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+const executedDirectly = process.argv[1]
+  ? path.basename(process.argv[1]).includes("backfill")
+  : false;
+
+if (executedDirectly) {
+  main()
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}

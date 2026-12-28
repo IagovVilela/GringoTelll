@@ -388,6 +388,7 @@ model PackageBooking {
   package    Package            @relation(fields: [packageId], references: [id])
   steps      PackageBookingStep[]
   payouts    Payout[]
+  reports    Report[]
 
   @@index([clientId])
   @@index([specialistId])
@@ -541,23 +542,26 @@ model ArrivalTask {
 }
 
 model Report {
-  id           String       @id @default(cuid())
-  reporterId   String
-  specialistId String?
-  bookingId    String?
-  reason       String
-  description  String
-  status       ReportStatus @default(OPEN)
-  adminNotes   String?
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id               String       @id @default(cuid())
+  reporterId       String
+  specialistId     String?
+  bookingId        String?
+  packageBookingId String?
+  reason           String
+  description      String
+  status           ReportStatus @default(OPEN)
+  adminNotes       String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
 
-  reporter   User               @relation("ReportsFiled", fields: [reporterId], references: [id])
-  specialist SpecialistProfile? @relation("ReportsAgainstSpecialist", fields: [specialistId], references: [id])
-  booking    Booking?           @relation(fields: [bookingId], references: [id])
+  reporter       User               @relation("ReportsFiled", fields: [reporterId], references: [id])
+  specialist     SpecialistProfile? @relation("ReportsAgainstSpecialist", fields: [specialistId], references: [id])
+  booking        Booking?           @relation(fields: [bookingId], references: [id])
+  packageBooking PackageBooking?    @relation(fields: [packageBookingId], references: [id])
 
   @@index([status])
   @@index([specialistId])
+  @@index([packageBookingId])
 }
 
 model AnalyticsEvent {

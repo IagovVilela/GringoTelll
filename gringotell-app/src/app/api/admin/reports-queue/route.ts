@@ -13,6 +13,7 @@ export async function GET() {
     include: {
       reporter: { select: { name: true, email: true } },
       specialist: { include: { user: { select: { name: true } } } },
+      packageBooking: { select: { id: true, scheduledAt: true, status: true } },
     },
     orderBy: { createdAt: "desc" },
     take: 100,

@@ -10,6 +10,56 @@ import {
   sendBookingNotificationToSpecialist,
 } from "@/lib/email";
 
+export async function packageMeetingsAreFree(booking: {
+  id: string;
+  specialistId: string;
+  scheduledAt: Date;
+  steps: { scheduledAt: Date | null; packageStep: { durationMin: number; sortOrder: number } }[];
+  package: { steps: { durationMin: number; sortOrder: number }[] };
+}) {
+  const steps = [...booking.steps].sort(
+    (a, b) => a.packageStep.sortOrder - b.packageStep.sortOrder,
+  );
+  const meetings =
+    steps.length > 0
+      ? steps.map((step, index) => {
+          const previous = steps[index - 1];
+          const fallbackStart =
+            index === 0 || !previous
+              ? booking.scheduledAt
+              : new Date(
+                  (previous.scheduledAt ?? booking.scheduledAt).getTime() +
+                    previous.packageStep.durationMin * 60_000,
+                );
+          return {
+            scheduledAt: step.scheduledAt ?? fallbackStart,
+            durationMin: step.packageStep.durationMin,
+          };
+        })
+      : [...booking.package.steps]
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+          .map((step, index, all) => {
+            const start = all
+              .slice(0, index)
+              .reduce(
+                (cursor, item) => new Date(cursor.getTime() + item.durationMin * 60_000),
+                booking.scheduledAt,
+              );
+            return { scheduledAt: start, durationMin: step.durationMin };
+          });
+
+  for (const meeting of meetings) {
+    const free = await isSlotFree({
+      specialistId: booking.specialistId,
+      scheduledAt: meeting.scheduledAt,
+      durationMin: meeting.durationMin,
+      ignorePackageBookingId: booking.id,
+    });
+    if (!free) return false;
+  }
+  return meetings.length > 0;
+}
+
 export function holdExpiresAt(from = new Date()) {
   return new Date(from.getTime() + APP_CONFIG.checkoutHoldMinutes * 60_000);
 }
@@ -234,16 +284,7 @@ export async function confirmBookingPayment(input: {
     throw new Error("Package booking is not awaiting payment");
   }
 
-  const durationMin =
-    existing.steps.reduce((sum, step) => sum + step.packageStep.durationMin, 0) ||
-    existing.package.steps.reduce((sum, step) => sum + step.durationMin, 0);
-
-  const slotFree = await isSlotFree({
-    specialistId: existing.specialistId,
-    scheduledAt: existing.scheduledAt,
-    durationMin,
-    ignorePackageBookingId: existing.id,
-  });
+  const slotFree = await packageMeetingsAreFree(existing);
 
   if (!slotFree) {
     const booking = await prisma.packageBooking.update({

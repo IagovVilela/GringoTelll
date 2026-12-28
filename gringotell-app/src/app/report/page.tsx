@@ -37,7 +37,7 @@ export default function ReportPage() {
         <input name="reason" required placeholder={isPt ? "Motivo" : "Reason"} className="w-full rounded-lg border px-3 py-2" />
         <textarea name="description" required className="w-full rounded-lg border px-3 py-2" />
         <input name="specialistId" placeholder="Specialist ID" className="w-full rounded-lg border px-3 py-2" />
-        <input name="bookingId" placeholder="Booking ID" className="w-full rounded-lg border px-3 py-2" />
+        <input name="bookingId" placeholder={isPt ? "ID da reserva ou do pacote" : "Booking or package ID"} className="w-full rounded-lg border px-3 py-2" />
         <button className="rounded-lg bg-emerald-600 px-4 py-2 text-white">{isPt ? "Enviar" : "Send"}</button>
       </form>
       {message && <p className="mt-3 text-sm">{message}</p>}
