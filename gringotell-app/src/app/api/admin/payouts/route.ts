@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
 import { omitPrivateSpecialistFields } from "@/lib/specialist-profile";
+import { payoutHoldMs } from "@/lib/payouts";
 import type { PayoutStatus } from "@prisma/client";
 
 const SPECIALIST_SHARE = 0.8;
@@ -58,7 +59,7 @@ export async function GET(request: NextRequest) {
       payouts: { none: {} },
       OR: [
         { clientConfirmedCompletionAt: { not: null } },
-        { updatedAt: { lte: new Date(Date.now() - 48 * 60 * 60_000) } },
+        { updatedAt: { lte: new Date(Date.now() - payoutHoldMs()) } },
       ],
     },
     include: {
@@ -81,7 +82,7 @@ export async function GET(request: NextRequest) {
       payouts: { none: {} },
       OR: [
         { clientConfirmedCompletionAt: { not: null } },
-        { updatedAt: { lte: new Date(Date.now() - 48 * 60 * 60_000) } },
+        { updatedAt: { lte: new Date(Date.now() - payoutHoldMs()) } },
       ],
     },
     include: {

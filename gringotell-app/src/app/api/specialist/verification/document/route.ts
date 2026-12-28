@@ -21,6 +21,15 @@ export async function GET(request: NextRequest) {
   });
   if (!profile?.idDocumentPath) return jsonError("Document not found", 404);
 
+  let file: Buffer | null = null;
+  try {
+    file = await readPrivateDocument(profile.idDocumentPath);
+  } catch (error) {
+    console.error("Failed to read identity document", error);
+    return jsonError("Document not found", 404);
+  }
+  if (!file) return jsonError("Document not found", 404);
+
   await prisma.documentAccessLog.create({
     data: {
       actorId: user.id,
@@ -29,7 +38,6 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  const file = await readPrivateDocument(profile.idDocumentPath);
   const lower = profile.idDocumentPath.toLowerCase();
   const type = lower.endsWith(".pdf")
     ? "application/pdf"

@@ -9,6 +9,7 @@ import { ReviewForm } from "@/components/ReviewForm";
 import { BookingChat } from "@/components/BookingChat";
 import { BookingStatusActions } from "@/components/BookingStatusActions";
 import { BookingPilotActions } from "@/components/BookingPilotActions";
+import { BookingSummaryForm } from "@/components/BookingSummaryForm";
 import { PackageBookingsPanel } from "@/components/PackageBookingsPanel";
 import type { BookingStatus } from "@prisma/client";
 
@@ -113,6 +114,15 @@ export default async function BookingsPage({
               cancellationRequested={Boolean(booking.cancellationRequestedAt)}
               disputeStatus={booking.disputeStatus}
               specialistAcceptedAt={booking.specialistAcceptedAt}
+            />
+            <BookingSummaryForm
+              bookingId={booking.id}
+              role={user.role}
+              status={booking.status}
+              summaryPt={booking.summaryPt}
+              summaryEn={booking.summaryEn}
+              pendingPt={booking.pendingPt}
+              pendingEn={booking.pendingEn}
             />
             {booking.status !== "PENDING" && (
               <BookingStatusActions

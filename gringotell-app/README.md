@@ -2,12 +2,15 @@
 
 Paid Rio pilot: assisted arrival for foreigners. Checkout holds the selected time for 30 minutes. The specialist is notified only after payment or card authorization. Pix is charged immediately; card is authorized first and captured when the specialist accepts. Without Stripe, production blocks new bookings. Demo payments run only locally or with `DEMO_MODE=true` and are labeled `isDemo`. Stripe test checkouts are labeled `isTest` and stay out of payouts and real metrics.
 
-Identity documents are stored privately. Set `STORAGE_DIR` to a persistent Railway volume mount, for example `/data`, so files survive deploys. Only the owning specialist and an admin can read a document.
+Identity documents are stored privately. On Railway, create a volume mounted at `/data`, set `STORAGE_DIR=/data`, and redeploy. Files then survive deploys. In production, uploads fail if `STORAGE_DIR` is missing. A missing file returns 404 after the permission check. Only the owning specialist and an admin can read a document.
+
+The Railway pre-deploy command is `prisma db push && npm run db:backfill && npm run db:seed`. It no longer uses `--accept-data-loss`. `db:backfill` fills `requestSentAt` on old non-hold bookings and package `scheduledAt` when that can be done without overlapping another booking. Prefer `prisma migrate deploy` after `_prisma_migrations` is baselined on production; until then `db push` without data-loss stays additive and fails closed.
 
 Cancellation percentages stay unpublished until approved.
 
 ```bash
 npx prisma migrate deploy
+npx tsx prisma/backfill.ts
 npx tsx prisma/seed.ts
 npm run dev
 ```

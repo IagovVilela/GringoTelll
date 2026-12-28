@@ -169,8 +169,8 @@ export default async function HomePage() {
               : "Card payment via Stripe, charged only after the specialist accepts."
             : isDemoMode()
               ? isPt
-                ? "Ambiente de demonstração: reservas locais não são vendas reais."
-                : "Demo environment: local bookings are not real sales."
+                ? "Ambiente de demonstração: estas reservas não são vendas reais."
+                : "Demo environment: these bookings are not real sales."
               : isPt
                 ? "Pagamentos ainda não estão ativos."
                 : "Payments are not active yet."}

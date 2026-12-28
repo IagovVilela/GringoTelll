@@ -29,7 +29,7 @@ export function BookingPilotActions({
   onChanged?: () => void;
 }) {
   const router = useRouter();
-  const { locale } = useLocale();
+  const { locale, strings } = useLocale();
   const isPt = locale === "pt";
   const [error, setError] = useState("");
   const endpoint =
@@ -94,7 +94,11 @@ export function BookingPilotActions({
         !cancellationRequested && (
         <button
           type="button"
-          onClick={() => void run("cancel-request", { reason: "Client requested cancellation" })}
+          onClick={() => {
+            const reason = window.prompt(strings.bookings.cancelReason);
+            if (!reason || reason.trim().length < 3) return;
+            void run("cancel-request", { reason: reason.trim() });
+          }}
           className="rounded-lg border px-3 py-1.5 text-xs"
         >
           {isPt ? "Solicitar cancelamento" : "Request cancellation"}
@@ -105,7 +109,11 @@ export function BookingPilotActions({
         status !== "CANCELLED" && (
           <button
             type="button"
-            onClick={() => void run("dispute", { reason: "Opened from bookings page" })}
+            onClick={() => {
+              const reason = window.prompt(strings.bookings.disputeReason);
+              if (!reason || reason.trim().length < 3) return;
+              void run("dispute", { reason: reason.trim() });
+            }}
             className="rounded-lg border border-amber-200 px-3 py-1.5 text-xs text-amber-800"
           >
             {isPt ? "Abrir disputa" : "Open dispute"}

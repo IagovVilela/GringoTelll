@@ -12,15 +12,16 @@
     "start": "next start -H 0.0.0.0",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --env-file=.env --test tests/scheduling.test.ts tests/demo-payments.test.ts tests/permissions.test.ts tests/pilot.integration.test.ts tests/checkout.test.ts tests/verification.test.ts",
+    "test": "tsx --env-file=.env --test tests/scheduling.test.ts tests/demo-payments.test.ts tests/permissions.test.ts tests/pilot.integration.test.ts tests/checkout.test.ts tests/verification.test.ts tests/ops-fixes.test.ts",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate deploy",
+    "db:backfill": "npx tsx prisma/backfill.ts",
     "db:seed": "npx tsx prisma/seed.ts",
     "db:catalog": "npx tsx prisma/pilot-catalog.ts",
     "db:migrate-categories": "node --experimental-sqlite prisma/migrate-categories.mjs && prisma db push",
     "db:reset": "prisma db push --force-reset && npm run db:seed",
     "postinstall": "prisma generate",
-    "railway:release": "prisma db push --accept-data-loss && npm run db:seed"
+    "railway:release": "prisma db push && npm run db:backfill && npm run db:seed"
   },
   "prisma": {
     "seed": "npx tsx prisma/seed.ts"

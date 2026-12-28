@@ -141,6 +141,7 @@ type Payout = {
   status: string;
   notes: string | null;
   paidAt: string | null;
+  eligibleAt: string | null;
   createdAt: string;
   specialist: { user: { name: string; email: string } };
   booking: {
@@ -1874,6 +1875,12 @@ export default function AdminDashboard() {
                         </p>
                         <p className="text-sm text-slate-600">
                           {p.booking?.service.title ?? p.packageBooking?.package.title ?? t.manualPayout}
+                        </p>
+                        <p className="text-sm text-slate-500">
+                          {t.payoutAvailableAt}:{" "}
+                          {p.eligibleAt
+                            ? new Date(p.eligibleAt).toLocaleString()
+                            : "—"}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">

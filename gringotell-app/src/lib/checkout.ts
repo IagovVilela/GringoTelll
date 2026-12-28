@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { APP_CONFIG } from "@/lib/config";
 import { checkoutIsTest, isDemoMode } from "@/lib/demo";
 import { trackEvent } from "@/lib/analytics";
+import { isSlotFree } from "@/lib/scheduling";
+import { logAudit } from "@/lib/admin";
 import {
   sendBookingConfirmationEmail,
   sendBookingNotificationToSpecialist,
@@ -26,6 +28,76 @@ export function isHoldActive(booking: {
 
 function receiptFor(id: string, method: PaymentMethod) {
   return `rcpt_${method.toLowerCase()}_${id.slice(-8)}_${Date.now()}`;
+}
+
+function canAcceptLatePayment(booking: {
+  status: string;
+  requestSentAt: Date | null;
+  paymentStatus: string;
+  specialistAcceptedAt: Date | null;
+}) {
+  if (booking.requestSentAt || booking.specialistAcceptedAt) return false;
+  if (booking.status === "HOLDING") return true;
+  return (
+    booking.status === "CANCELLED" &&
+    (booking.paymentStatus === "PENDING" || booking.paymentStatus === "FAILED")
+  );
+}
+
+async function auditRefundReview(entityType: string, entityId: string, details: Record<string, unknown>) {
+  const admin = await prisma.user.findFirst({
+    where: { role: "ADMIN", isActive: true },
+    select: { id: true },
+  });
+  if (!admin) return;
+  await logAudit(admin.id, "PAYMENT_NEEDS_REFUND_REVIEW", entityType, entityId, details);
+}
+
+export async function recordPaymentWithoutLosingFunds(input: {
+  kind: "booking" | "package";
+  id: string;
+  method: PaymentMethod;
+  paymentStatus: Extract<PaymentStatus, "AUTHORIZED" | "PAID">;
+  paymentIntentId?: string | null;
+}) {
+  const now = new Date();
+  if (input.kind === "booking") {
+    const booking = await prisma.booking.update({
+      where: { id: input.id },
+      data: {
+        paymentStatus: input.paymentStatus,
+        paymentMethod: input.method,
+        authorizedAt: input.paymentStatus === "AUTHORIZED" ? now : undefined,
+        paidAt: input.paymentStatus === "PAID" ? now : undefined,
+        stripePaymentIntentId: input.paymentIntentId ?? undefined,
+        needsRefundReview: true,
+        status: "CANCELLED",
+      },
+    });
+    await auditRefundReview("Booking", booking.id, {
+      reason: "Payment recorded after webhook error",
+      paymentStatus: input.paymentStatus,
+    });
+    return booking;
+  }
+
+  const booking = await prisma.packageBooking.update({
+    where: { id: input.id },
+    data: {
+      paymentStatus: input.paymentStatus,
+      paymentMethod: input.method,
+      authorizedAt: input.paymentStatus === "AUTHORIZED" ? now : undefined,
+      paidAt: input.paymentStatus === "PAID" ? now : undefined,
+      stripePaymentIntentId: input.paymentIntentId ?? undefined,
+      needsRefundReview: true,
+      status: "CANCELLED",
+    },
+  });
+  await auditRefundReview("PackageBooking", booking.id, {
+    reason: "Payment recorded after webhook error",
+    paymentStatus: input.paymentStatus,
+  });
+  return booking;
 }
 
 export async function confirmBookingPayment(input: {
@@ -52,9 +124,47 @@ export async function confirmBookingPayment(input: {
     });
     if (!existing) throw new Error("Booking not found");
     if (existing.requestSentAt) return existing;
-    if (existing.status !== "HOLDING") throw new Error("Booking is not awaiting payment");
-    if (existing.holdExpiresAt && existing.holdExpiresAt <= now) {
-      throw new Error("Checkout hold expired");
+    if (!canAcceptLatePayment(existing) && existing.status !== "HOLDING") {
+      throw new Error("Booking is not awaiting payment");
+    }
+    if (!canAcceptLatePayment(existing)) {
+      throw new Error("Booking is not awaiting payment");
+    }
+
+    const slotFree = await isSlotFree({
+      specialistId: existing.specialistId,
+      scheduledAt: existing.scheduledAt,
+      durationMin: existing.service.durationMin,
+      ignoreBookingId: existing.id,
+    });
+
+    if (!slotFree) {
+      const booking = await prisma.booking.update({
+        where: { id: input.id },
+        data: {
+          status: "CANCELLED",
+          paymentStatus: input.paymentStatus,
+          paymentMethod: input.method,
+          authorizedAt: input.paymentStatus === "AUTHORIZED" ? now : existing.authorizedAt,
+          paidAt: input.paymentStatus === "PAID" ? now : existing.paidAt,
+          stripePaymentIntentId: input.paymentIntentId ?? existing.stripePaymentIntentId,
+          holdExpiresAt: null,
+          receiptRef,
+          isDemo,
+          isTest,
+          needsRefundReview: true,
+        },
+        include: {
+          service: true,
+          client: { select: { name: true, email: true } },
+          specialist: { include: { user: { select: { name: true, email: true } } } },
+        },
+      });
+      await auditRefundReview("Booking", booking.id, {
+        reason: "Payment arrived after hold expiry and the slot is no longer free",
+        paymentStatus: input.paymentStatus,
+      });
+      return booking;
     }
 
     const booking = await prisma.booking.update({
@@ -71,6 +181,7 @@ export async function confirmBookingPayment(input: {
         receiptRef,
         isDemo,
         isTest,
+        needsRefundReview: false,
       },
       include: {
         service: true,
@@ -111,16 +222,56 @@ export async function confirmBookingPayment(input: {
   const existing = await prisma.packageBooking.findUnique({
     where: { id: input.id },
     include: {
-      package: true,
+      package: { include: { steps: true } },
+      steps: { include: { packageStep: true } },
       client: { select: { name: true, email: true } },
       specialist: { include: { user: { select: { name: true, email: true } } } },
     },
   });
   if (!existing) throw new Error("Package booking not found");
   if (existing.requestSentAt) return existing;
-  if (existing.status !== "HOLDING") throw new Error("Package booking is not awaiting payment");
-  if (existing.holdExpiresAt && existing.holdExpiresAt <= now) {
-    throw new Error("Checkout hold expired");
+  if (!canAcceptLatePayment(existing)) {
+    throw new Error("Package booking is not awaiting payment");
+  }
+
+  const durationMin =
+    existing.steps.reduce((sum, step) => sum + step.packageStep.durationMin, 0) ||
+    existing.package.steps.reduce((sum, step) => sum + step.durationMin, 0);
+
+  const slotFree = await isSlotFree({
+    specialistId: existing.specialistId,
+    scheduledAt: existing.scheduledAt,
+    durationMin,
+    ignorePackageBookingId: existing.id,
+  });
+
+  if (!slotFree) {
+    const booking = await prisma.packageBooking.update({
+      where: { id: input.id },
+      data: {
+        status: "CANCELLED",
+        paymentStatus: input.paymentStatus,
+        paymentMethod: input.method,
+        authorizedAt: input.paymentStatus === "AUTHORIZED" ? now : existing.authorizedAt,
+        paidAt: input.paymentStatus === "PAID" ? now : existing.paidAt,
+        stripePaymentIntentId: input.paymentIntentId ?? existing.stripePaymentIntentId,
+        holdExpiresAt: null,
+        receiptRef,
+        isDemo,
+        isTest,
+        needsRefundReview: true,
+      },
+      include: {
+        package: true,
+        client: { select: { name: true, email: true } },
+        specialist: { include: { user: { select: { name: true, email: true } } } },
+      },
+    });
+    await auditRefundReview("PackageBooking", booking.id, {
+      reason: "Payment arrived after hold expiry and the slot is no longer free",
+      paymentStatus: input.paymentStatus,
+    });
+    return booking;
   }
 
   const booking = await prisma.packageBooking.update({
@@ -137,6 +288,7 @@ export async function confirmBookingPayment(input: {
       receiptRef,
       isDemo,
       isTest,
+      needsRefundReview: false,
     },
     include: {
       package: true,

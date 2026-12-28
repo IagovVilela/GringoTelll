@@ -277,6 +277,24 @@ export async function withSpecialistLock<T>(
   });
 }
 
+export async function isSlotFree(input: {
+  specialistId: string;
+  scheduledAt: Date;
+  durationMin: number;
+  ignoreBookingId?: string;
+  ignorePackageBookingId?: string;
+  tx?: DbClient;
+}): Promise<boolean> {
+  const db = input.tx ?? prisma;
+  const end = new Date(input.scheduledAt.getTime() + input.durationMin * 60_000);
+  const candidate = withBuffer({ start: input.scheduledAt, end });
+  const busy = await loadBusyIntervals(db, input.specialistId, input.scheduledAt, {
+    bookingId: input.ignoreBookingId,
+    packageBookingId: input.ignorePackageBookingId,
+  });
+  return !busy.some((item) => intervalsOverlap(candidate, item));
+}
+
 export async function assertSlotAvailable(input: {
   specialistId: string;
   scheduledAt: Date;

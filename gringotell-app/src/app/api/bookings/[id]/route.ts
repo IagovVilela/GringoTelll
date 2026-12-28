@@ -9,7 +9,9 @@ import {
   refundPayment,
 } from "@/lib/payments";
 import { trackEvent } from "@/lib/analytics";
-import { APP_CONFIG } from "@/lib/config";
+import { logAudit } from "@/lib/admin";
+import { requireReason } from "@/lib/refunds";
+import { ensureBookingPayout } from "@/lib/payouts";
 import {
   sendBookingConfirmationEmail,
   sendBookingNotificationToSpecialist,
@@ -105,6 +107,10 @@ export async function PATCH(
         paymentStatus: booking.paymentStatus === "PAID" ? "REFUNDED" : "FAILED",
       },
     });
+    await logAudit(user.id, "REJECT_BOOKING", "Booking", id, {
+      previousStatus: booking.status,
+      nextStatus: "CANCELLED",
+    });
     await trackEvent({ name: "booking_cancelled", entityId: id, isDemo: booking.isDemo });
     return jsonSuccess({ booking: updated });
   }
@@ -114,30 +120,67 @@ export async function PATCH(
     return jsonError("Pay from checkout before the specialist is notified", 409);
   }
 
+  if (action === "summary") {
+    if (!isSpecialist && !isAdmin) return jsonError("Unauthorized", 401);
+    if (booking.status !== "IN_PROGRESS" && booking.status !== "COMPLETED") {
+      return jsonError("Summary can be saved after the service starts");
+    }
+    const updated = await prisma.booking.update({
+      where: { id },
+      data: {
+        summaryPt: typeof body.summaryPt === "string" ? body.summaryPt : booking.summaryPt,
+        summaryEn: typeof body.summaryEn === "string" ? body.summaryEn : booking.summaryEn,
+        pendingPt: typeof body.pendingPt === "string" ? body.pendingPt : booking.pendingPt,
+        pendingEn: typeof body.pendingEn === "string" ? body.pendingEn : booking.pendingEn,
+      },
+    });
+    return jsonSuccess({ booking: updated });
+  }
+
   if (action === "cancel-request") {
     if (!isClient && !isAdmin) return jsonError("Unauthorized", 401);
+    let reason: string;
+    try {
+      reason = requireReason(body.reason, "Cancellation reason");
+    } catch (error) {
+      return jsonError(error instanceof Error ? error.message : "Cancellation reason is required");
+    }
     const updated = await prisma.booking.update({
       where: { id },
       data: {
         cancellationRequestedAt: new Date(),
-        cancellationReason: typeof body.reason === "string" ? body.reason : null,
+        cancellationReason: reason,
       },
+    });
+    await logAudit(user.id, "REQUEST_CANCELLATION", "Booking", id, {
+      reason,
+      previousStatus: booking.status,
     });
     return jsonSuccess({ booking: updated });
   }
 
   if (action === "dispute") {
     if (!isClient && !isSpecialist && !isAdmin) return jsonError("Unauthorized", 401);
+    let reason: string;
+    try {
+      reason = requireReason(body.reason, "Dispute reason");
+    } catch (error) {
+      return jsonError(error instanceof Error ? error.message : "Dispute reason is required");
+    }
     const updated = await prisma.booking.update({
       where: { id },
       data: {
         disputeStatus: "OPEN",
-        disputeNotes: typeof body.reason === "string" ? body.reason : booking.disputeNotes,
+        disputeNotes: reason,
       },
     });
     await prisma.payout.updateMany({
       where: { bookingId: id, status: { in: ["PENDING", "PROCESSING"] } },
       data: { heldReason: "Dispute open", status: "PENDING" },
+    });
+    await logAudit(user.id, "OPEN_DISPUTE", "Booking", id, {
+      reason,
+      previousDisputeStatus: booking.disputeStatus,
     });
     await trackEvent({ name: "dispute_opened", entityId: id, isDemo: booking.isDemo });
     return jsonSuccess({ booking: updated });
@@ -149,6 +192,12 @@ export async function PATCH(
     const updated = await prisma.booking.update({
       where: { id },
       data: { clientConfirmedCompletionAt: new Date() },
+    });
+    if (booking.disputeStatus !== "OPEN") {
+      await ensureBookingPayout({ bookingId: id, immediate: true });
+    }
+    await logAudit(user.id, "CONFIRM_COMPLETION", "Booking", id, {
+      disputeStatus: booking.disputeStatus,
     });
     return jsonSuccess({ booking: updated });
   }
@@ -200,22 +249,14 @@ export async function PATCH(
 
   if (status === "COMPLETED") {
     await trackEvent({ name: "booking_completed", entityId: id, isDemo: booking.isDemo });
-    if (!booking.isDemo && booking.paymentStatus === "PAID") {
-      const holdMs = APP_CONFIG.payoutHoldHours * 60 * 60_000;
-      await prisma.payout.create({
-        data: {
-          specialistId: booking.specialistId,
-          bookingId: booking.id,
-          amountCents: booking.totalCents - booking.platformFeeCents,
-          status: "PENDING",
-          eligibleAt: new Date(Date.now() + holdMs),
-          heldReason: booking.disputeStatus === "OPEN" ? "Dispute open" : null,
-        },
-      }).catch(() => {});
-    }
+    await ensureBookingPayout({ bookingId: booking.id, immediate: false });
   }
 
   if (status === "CANCELLED") {
+    await logAudit(user.id, "CANCEL_BOOKING", "Booking", id, {
+      previousStatus: booking.status,
+      nextStatus: "CANCELLED",
+    });
     await trackEvent({ name: "booking_cancelled", entityId: id, isDemo: booking.isDemo });
   }
 

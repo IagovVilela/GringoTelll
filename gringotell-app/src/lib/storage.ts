@@ -16,6 +16,9 @@ export async function savePrivateDocument(
   fileName: string,
   buffer: Buffer,
 ): Promise<string> {
+  if (process.env.NODE_ENV === "production" && !process.env.STORAGE_DIR) {
+    throw new Error("STORAGE_DIR must point to a persistent volume in production");
+  }
   const dir = path.join(verificationRoot(), userId);
   await mkdir(dir, { recursive: true });
   const fullPath = path.join(dir, fileName);
@@ -23,11 +26,18 @@ export async function savePrivateDocument(
   return `storage/verification/${userId}/${fileName}`;
 }
 
-export async function readPrivateDocument(relativePath: string): Promise<Buffer> {
+export async function readPrivateDocument(relativePath: string): Promise<Buffer | null> {
   const normalized = relativePath.replaceAll("\\", "/");
   if (!normalized.startsWith("storage/verification/")) {
     throw new Error("Invalid document path");
   }
   const suffix = normalized.slice("storage/verification/".length);
-  return readFile(path.join(verificationRoot(), suffix));
+  try {
+    return await readFile(path.join(verificationRoot(), suffix));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
 }

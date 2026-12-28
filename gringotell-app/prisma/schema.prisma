@@ -258,12 +258,17 @@ model Booking {
   disputeStatus                DisputeStatus @default(NONE)
   disputeNotes                 String?
   adminNotes                   String?
+  summaryPt                    String?
+  summaryEn                    String?
+  pendingPt                    String?
+  pendingEn                    String?
   isDemo                       Boolean       @default(false)
   isTest                       Boolean       @default(false)
   paymentMethod                PaymentMethod?
   holdExpiresAt                DateTime?
   requestSentAt                DateTime?
   receiptRef                   String?
+  needsRefundReview            Boolean       @default(false)
   authorizedAt                 DateTime?
   paidAt                       DateTime?
   expiresAt                    DateTime?
@@ -297,6 +302,7 @@ model Booking {
   @@index([holdExpiresAt])
   @@index([requestSentAt])
   @@index([stripePaymentIntentId])
+  @@index([needsRefundReview])
 }
 
 model Package {
@@ -364,6 +370,7 @@ model PackageBooking {
   holdExpiresAt               DateTime?
   requestSentAt               DateTime?
   receiptRef                  String?
+  needsRefundReview           Boolean       @default(false)
   authorizedAt                DateTime?
   paidAt                      DateTime?
   expiresAt                   DateTime?
@@ -389,6 +396,7 @@ model PackageBooking {
   @@index([isTest])
   @@index([holdExpiresAt])
   @@index([requestSentAt])
+  @@index([needsRefundReview])
 }
 
 model PackageBookingStep {
