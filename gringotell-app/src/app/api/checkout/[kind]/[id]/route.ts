@@ -28,6 +28,8 @@ async function loadCheckout(kind: string, id: string, userId: string) {
       scopePt: booking.service.scopePt,
       scopeEn: booking.service.scopeEn,
       specialistName: booking.specialist.user.name,
+      editHref: `/services/${booking.serviceId}`,
+      durationMin: booking.service.durationMin,
     };
   }
   if (kind === "package") {
@@ -48,6 +50,8 @@ async function loadCheckout(kind: string, id: string, userId: string) {
       scopePt: booking.package.includesPt,
       scopeEn: booking.package.includesEn,
       specialistName: booking.specialist.user.name,
+      editHref: `/packages/${booking.package.slug}`,
+      durationMin: booking.package.steps[0]?.durationMin ?? 60,
     };
   }
   return null;

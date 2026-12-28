@@ -33,7 +33,7 @@ export function BookingSummaryForm({
   if (!canEdit && !hasSummary) return null;
 
   return (
-    <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm">
+    <div className="mt-4 rounded-lg bg-[var(--background)] p-3 text-sm">
       {hasSummary && (
         <>
           {(summaryPt || summaryEn) && (
@@ -99,7 +99,7 @@ export function BookingSummaryForm({
             placeholder="Pendente PT"
             className="rounded border px-2 py-1"
           />
-          <button className="rounded bg-emerald-600 px-3 py-1 text-white">
+          <button className="rounded bg-[var(--brand)] px-3 py-1 text-white">
             {strings.bookings.saveSummary}
           </button>
           {error && <p className="text-xs text-red-600">{error}</p>}

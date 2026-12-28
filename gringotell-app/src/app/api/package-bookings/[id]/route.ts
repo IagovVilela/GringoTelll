@@ -2,10 +2,10 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
-import { cancelAuthorizedPayment, captureAuthorizedPayment, refundPayment } from "@/lib/payments";
+import { captureAuthorizedPayment } from "@/lib/payments";
 import { trackEvent } from "@/lib/analytics";
 import { logAudit } from "@/lib/admin";
-import { requireReason } from "@/lib/refunds";
+import { requireReason, settleCancellationPayment } from "@/lib/refunds";
 import { ensurePackagePayout } from "@/lib/payouts";
 
 export async function PATCH(
@@ -71,18 +71,15 @@ export async function PATCH(
   if (body.action === "reject") {
     if (!isSpecialist && !isAdmin) return jsonError("Unauthorized", 401);
     if (booking.status !== "PENDING") return jsonError("Package booking is not pending");
-    if (!booking.isDemo && booking.stripePaymentIntentId) {
-      if (booking.paymentStatus === "PAID") {
-        await refundPayment(booking.stripePaymentIntentId);
-      } else {
-        await cancelAuthorizedPayment(booking.stripePaymentIntentId);
-      }
-    }
+    const settled = await settleCancellationPayment({
+      ...booking,
+      actor: "specialist",
+    });
     const updated = await prisma.packageBooking.update({
       where: { id },
       data: {
         status: "CANCELLED",
-        paymentStatus: booking.paymentStatus === "PAID" ? "REFUNDED" : "FAILED",
+        paymentStatus: settled.paymentStatus,
       },
     });
     await logAudit(user.id, "REJECT_BOOKING", "PackageBooking", id, {

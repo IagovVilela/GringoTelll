@@ -167,6 +167,8 @@ export const translations = {
       IN_PROGRESS: "In progress",
       COMPLETED: "Completed",
       CANCELLED: "Cancelled",
+      SCHEDULED: "Scheduled",
+      SKIPPED: "Skipped",
     },
     specialist: {
       title: "Specialist dashboard",
@@ -226,9 +228,9 @@ export const translations = {
         "Complete verification uploads (ID + video) before adding services. You can still save your profile.",
       verificationSaved:
         "Verification details saved! We will contact you on WhatsApp soon.",
-      statusPending: "PENDING",
-      statusApproved: "APPROVED",
-      statusRejected: "REJECTED",
+      statusPending: "Pending verification",
+      statusApproved: "Approved",
+      statusRejected: "Rejected",
     },
     admin: {
       title: "Admin dashboard",
@@ -634,6 +636,8 @@ export const translations = {
       IN_PROGRESS: "Em andamento",
       COMPLETED: "Concluído",
       CANCELLED: "Cancelado",
+      SCHEDULED: "Agendado",
+      SKIPPED: "Pulado",
     },
     specialist: {
       title: "Painel do especialista",
@@ -693,9 +697,9 @@ export const translations = {
         "Complete o envio da verificação (RG + vídeo) antes de adicionar serviços. Você ainda pode salvar seu perfil.",
       verificationSaved:
         "Dados de verificação salvos! Entraremos em contato pelo WhatsApp em breve.",
-      statusPending: "PENDENTE",
-      statusApproved: "APROVADO",
-      statusRejected: "REJEITADO",
+      statusPending: "Verificação pendente",
+      statusApproved: "Aprovado",
+      statusRejected: "Rejeitado",
     },
     admin: {
       title: "Painel administrativo",

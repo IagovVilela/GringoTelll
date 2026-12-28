@@ -11,7 +11,7 @@ export default function ReportPage() {
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
       <h1 className="text-3xl font-bold">{isPt ? "Denunciar" : "Report"}</h1>
-      <p className="mt-2 text-sm text-slate-600">
+      <p className="mt-2 text-sm text-[var(--muted)]">
         {isPt
           ? "Não envie passaporte ou documento sensível neste formulário."
           : "Do not send passport or sensitive ID documents in this form."}
@@ -38,7 +38,7 @@ export default function ReportPage() {
         <textarea name="description" required className="w-full rounded-lg border px-3 py-2" />
         <input name="specialistId" placeholder="Specialist ID" className="w-full rounded-lg border px-3 py-2" />
         <input name="bookingId" placeholder={isPt ? "ID da reserva ou do pacote" : "Booking or package ID"} className="w-full rounded-lg border px-3 py-2" />
-        <button className="rounded-lg bg-emerald-600 px-4 py-2 text-white">{isPt ? "Enviar" : "Send"}</button>
+        <button className="rounded-lg bg-[var(--brand)] px-4 py-2 text-white">{isPt ? "Enviar" : "Send"}</button>
       </form>
       {message && <p className="mt-3 text-sm">{message}</p>}
     </div>

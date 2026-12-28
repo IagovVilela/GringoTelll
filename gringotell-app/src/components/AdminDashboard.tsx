@@ -4,10 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale } from "@/components/LocaleProvider";
 import ReportsCharts from "@/components/admin/ReportsCharts";
+import { LoadingRoute } from "@/components/route/LoadingRoute";
 import { Badge, Card, ConfirmDialog, MediaPreviewModal, type MediaHint } from "@/components/ui";
 import { MaskedInput } from "@/components/MaskedInput";
 import { whatsappUrl } from "@/lib/phone";
-import { formatPhoneBR, parseBRLInputToCents } from "@/lib/format-input";
+import { parseBRLInputToCents } from "@/lib/format-input";
 import { categoryDisplayName } from "@/lib/i18n";
 import { slugify, stepsJsonToLines, stepsLinesToJson } from "@/lib/slug";
 import {
@@ -44,6 +45,7 @@ type Stats = {
   users: number;
   specialists: number;
   bookings: number;
+  demoBookings?: number;
   revenue: { _sum: { totalCents: number | null } };
 };
 
@@ -179,18 +181,48 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T | null> {
   }
 }
 
-function formatBRL(cents: number) {
-  return `R$ ${(cents / 100).toFixed(2)}`;
+function formatBRL(cents: number, locale: "en" | "pt" = "pt") {
+  return new Intl.NumberFormat(locale === "pt" ? "pt-BR" : "en-US", {
+    style: "currency",
+    currency: "BRL",
+  }).format(cents / 100);
 }
 
-function StatusBadge({ status }: { status: string }) {
+function statusLabel(status: string, locale: "en" | "pt") {
+  const labels: Record<string, { en: string; pt: string }> = {
+    APPROVED: { en: "Approved", pt: "Aprovado" },
+    REJECTED: { en: "Rejected", pt: "Rejeitado" },
+    PENDING: { en: "Pending", pt: "Pendente" },
+    HOLDING: { en: "Time held", pt: "Horário reservado" },
+    CONFIRMED: { en: "Confirmed", pt: "Confirmado" },
+    IN_PROGRESS: { en: "In progress", pt: "Em andamento" },
+    COMPLETED: { en: "Completed", pt: "Concluído" },
+    CANCELLED: { en: "Cancelled", pt: "Cancelado" },
+    PAID: { en: "Paid", pt: "Pago" },
+    AUTHORIZED: { en: "Authorized", pt: "Autorizado" },
+    REFUNDED: { en: "Refunded", pt: "Reembolsado" },
+    OPEN: { en: "Open", pt: "Aberta" },
+    RESOLVED: { en: "Resolved", pt: "Resolvida" },
+    NONE: { en: "None", pt: "Nenhuma" },
+  };
+  return labels[status]?.[locale] ?? status;
+}
+
+function StatusBadge({ status, locale = "en" }: { status: string; locale?: "en" | "pt" }) {
   const variant =
     status === "APPROVED" || status === "COMPLETED" || status === "PAID"
       ? "success"
       : status === "PENDING" || status === "OPEN"
         ? "warning"
         : "default";
-  return <Badge variant={variant}>{status}</Badge>;
+  return <Badge variant={variant}>{statusLabel(status, locale)}</Badge>;
+}
+
+function maskPhone(phone: string | null) {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 4) return "••••";
+  return `•••• ${digits.slice(-4)}`;
 }
 
 function SpecialistContactLinks({
@@ -228,12 +260,12 @@ function SpecialistContactLinks({
             href={wa}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-emerald-600 underline"
+            className="font-medium text-[var(--brand)] underline"
           >
-            {labels.contactWhatsApp}: {formatPhoneBR(phone)}
+            {labels.contactWhatsApp}: {maskPhone(phone)}
           </a>
         ) : (
-          <span className="text-slate-400">{labels.noPhone}</span>
+          <span className="text-[var(--muted)]">{labels.noPhone}</span>
         )}
         {idDocumentUrl ? (
           <button
@@ -245,12 +277,12 @@ function SpecialistContactLinks({
                 hint: "document",
               })
             }
-            className="text-emerald-600 underline"
+            className="text-[var(--brand)] underline"
           >
             {labels.viewIdDoc}
           </button>
         ) : (
-          <span className="text-slate-400">{labels.noIdDoc}</span>
+          <span className="text-[var(--muted)]">{labels.noIdDoc}</span>
         )}
         {videoIntroUrl ? (
           <button
@@ -262,12 +294,12 @@ function SpecialistContactLinks({
                 hint: "video",
               })
             }
-            className="text-emerald-600 underline"
+            className="text-[var(--brand)] underline"
           >
             {labels.viewVideo}
           </button>
         ) : (
-          <span className="text-slate-400">{labels.noVideo}</span>
+          <span className="text-[var(--muted)]">{labels.noVideo}</span>
         )}
       </div>
       <MediaPreviewModal
@@ -351,6 +383,13 @@ export default function AdminDashboard() {
   const [bookingDialog, setBookingDialog] = useState<BookingDialog | null>(null);
   const [disputeNotesInput, setDisputeNotesInput] = useState("");
   const [actionError, setActionError] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [specialistDecision, setSpecialistDecision] = useState<{
+    id: string;
+    name: string;
+    status: "APPROVED" | "REJECTED";
+  } | null>(null);
+  const [refundTarget, setRefundTarget] = useState<{ id: string; title: string } | null>(null);
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "overview", label: t.tabOverview },
@@ -778,61 +817,58 @@ export default function AdminDashboard() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-12 text-center text-slate-500">
-        {t.loading}
-      </div>
+      <LoadingRoute
+        className="mx-auto max-w-6xl px-4"
+        label={locale === "pt" ? "Carregando a operação" : "Loading operations"}
+        onRetry={() => void loadOverview()}
+      />
     );
   }
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="text-3xl font-bold">{t.title}</h1>
-
-      <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-200 pb-4">
+      <div className="mt-2 flex flex-wrap gap-2 border-b border-[var(--line)] pb-4">
         {tabs.map((item) => (
           <button
             key={item.id}
             onClick={() => setTab(item.id)}
             className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
               tab === item.id
-                ? "bg-emerald-600 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                ? "bg-[var(--brand)] text-white"
+                : "bg-[var(--background)] text-[var(--ink)] hover:bg-[var(--line)]"
             }`}
           >
             {item.label}
           </button>
         ))}
       </div>
+      <label className="mt-4 block text-sm font-semibold" htmlFor="admin-search">
+        {locale === "pt" ? "Buscar" : "Search"}
+      </label>
+      <input
+        id="admin-search"
+        className="gt-input mt-1 max-w-md"
+        value={searchQuery}
+        onChange={(event) => setSearchQuery(event.target.value)}
+        placeholder={locale === "pt" ? "Nome, e-mail ou serviço" : "Name, email, or service"}
+      />
 
       {tab === "overview" && stats && (
         <div className="mt-6 space-y-8">
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            {[
-              { label: t.users, value: stats.users },
-              { label: t.specialists, value: stats.specialists },
-              { label: t.bookings, value: stats.bookings },
-              {
-                label: t.revenue,
-                value: formatBRL(stats.revenue._sum.totalCents ?? 0),
-              },
-            ].map((item) => (
-              <Card key={item.label} className="p-4">
-                <p className="text-2xl font-bold text-emerald-600">{item.value}</p>
-                <p className="text-sm text-slate-600">{item.label}</p>
-              </Card>
-            ))}
-          </div>
-
           <section>
             <h2 className="text-xl font-semibold">{t.pending}</h2>
             {pending.length === 0 ? (
-              <p className="mt-4 text-slate-500">{t.noPending}</p>
+              <p className="mt-4 text-[var(--muted)]">{t.noPending}</p>
             ) : (
               <div className="mt-4 space-y-4">
-                {pending.map((sp) => (
+                {pending
+                  .filter((sp) =>
+                    `${sp.user.name} ${sp.user.email}`.toLowerCase().includes(searchQuery.toLowerCase()),
+                  )
+                  .map((sp) => (
                   <Card key={sp.id}>
                     <p className="font-semibold">{sp.user.name}</p>
-                    <p className="text-sm text-slate-600">{sp.user.email}</p>
+                    <p className="text-sm text-[var(--muted)]">{sp.user.email}</p>
                     <p className="mt-2 text-sm">{sp.bio}</p>
                     <SpecialistContactLinks
                       phone={sp.user.phone}
@@ -851,14 +887,14 @@ export default function AdminDashboard() {
                     />
                     <div className="mt-4 flex gap-2">
                       <button
-                        onClick={() => updateSpecialistStatus(sp.id, "APPROVED")}
-                        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-700"
+                        onClick={() => setSpecialistDecision({ id: sp.id, name: sp.user.name, status: "APPROVED" })}
+                        className="gt-btn gt-btn-primary"
                       >
                         {t.approve}
                       </button>
                       <button
-                        onClick={() => updateSpecialistStatus(sp.id, "REJECTED")}
-                        className="rounded-lg border border-red-200 px-4 py-2 text-sm text-red-600 hover:bg-red-50"
+                        onClick={() => setSpecialistDecision({ id: sp.id, name: sp.user.name, status: "REJECTED" })}
+                        className="gt-btn gt-btn-danger"
                       >
                         {t.reject}
                       </button>
@@ -868,6 +904,27 @@ export default function AdminDashboard() {
               </div>
             )}
           </section>
+
+          <dl className="gt-ops-strip">
+            {[
+              { label: t.users, value: stats.users },
+              { label: t.specialists, value: stats.specialists },
+              { label: locale === "pt" ? "Agendamentos reais" : "Real bookings", value: stats.bookings },
+              {
+                label: locale === "pt" ? "Demo/QA" : "Demo/QA",
+                value: stats.demoBookings ?? 0,
+              },
+              {
+                label: t.revenue,
+                value: formatBRL(stats.revenue._sum.totalCents ?? 0, locale),
+              },
+            ].map((item) => (
+              <div key={item.label}>
+                <dt className="text-sm text-[var(--muted)]">{item.label}</dt>
+                <dd className="mt-1 text-lg font-bold">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       )}
 
@@ -876,12 +933,12 @@ export default function AdminDashboard() {
           <select
             value={specialistFilter}
             onChange={(e) => setSpecialistFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            className="rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
           >
             <option value="">{t.allStatuses}</option>
-            <option value="PENDING">PENDING</option>
-            <option value="APPROVED">APPROVED</option>
-            <option value="REJECTED">REJECTED</option>
+            <option value="PENDING">{locale === "pt" ? "Pendente" : "Pending"}</option>
+            <option value="APPROVED">{locale === "pt" ? "Aprovado" : "Approved"}</option>
+            <option value="REJECTED">{locale === "pt" ? "Rejeitado" : "Rejected"}</option>
           </select>
 
           {specialists.map((sp) => (
@@ -889,12 +946,12 @@ export default function AdminDashboard() {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-semibold">{sp.user.name}</p>
-                  <p className="text-sm text-slate-600">{sp.user.email}</p>
+                  <p className="text-sm text-[var(--muted)]">{sp.user.email}</p>
                   <p className="mt-1 text-sm">
                     {sp.city} · {sp.languages} · {sp.categories}
                   </p>
-                  <p className="mt-2 text-sm text-slate-700">{sp.bio}</p>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-2 text-sm text-[var(--ink)]">{sp.bio}</p>
+                  <p className="mt-1 text-xs text-[var(--muted)]">
                     {sp._count.bookings} {t.bookings.toLowerCase()} ·{" "}
                     {sp.services.length} {t.servicesCount}
                   </p>
@@ -922,7 +979,7 @@ export default function AdminDashboard() {
                 <div className="mt-4 flex gap-2">
                   <button
                     onClick={() => updateSpecialistStatus(sp.id, "APPROVED")}
-                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white"
+                    className="rounded-lg bg-[var(--brand)] px-3 py-1.5 text-sm text-white"
                   >
                     {t.approve}
                   </button>
@@ -951,13 +1008,13 @@ export default function AdminDashboard() {
               onChange={(e) =>
                 setBookingFilter((f) => ({ ...f, status: e.target.value }))
               }
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              className="rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
             >
               <option value="">{t.allStatuses}</option>
               {["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"].map(
                 (s) => (
                   <option key={s} value={s}>
-                    {s}
+                    {statusLabel(s, locale)}
                   </option>
                 ),
               )}
@@ -967,35 +1024,45 @@ export default function AdminDashboard() {
               onChange={(e) =>
                 setBookingFilter((f) => ({ ...f, dispute: e.target.value }))
               }
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              className="rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
             >
               <option value="">{t.allDisputes}</option>
-              <option value="OPEN">OPEN</option>
-              <option value="RESOLVED">RESOLVED</option>
-              <option value="NONE">NONE</option>
+              <option value="OPEN">{statusLabel("OPEN", locale)}</option>
+              <option value="RESOLVED">{statusLabel("RESOLVED", locale)}</option>
+              <option value="NONE">{statusLabel("NONE", locale)}</option>
             </select>
           </div>
 
           {bookings.length === 0 ? (
-            <p className="text-slate-500">{t.noBookings}</p>
+            <p className="text-[var(--muted)]">{t.noBookings}</p>
           ) : (
-            bookings.map((b) => (
+            bookings
+              .filter((b) =>
+                `${b.service.title} ${b.client.name} ${b.specialist.user.name}`
+                  .toLowerCase()
+                  .includes(searchQuery.toLowerCase()),
+              )
+              .map((b) => (
               <Card key={b.id}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="font-semibold">{b.service.title}</p>
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-[var(--muted)]">
                       {b.client.name} → {b.specialist.user.name}
                     </p>
-                    <p className="text-sm text-slate-500">
-                      {new Date(b.scheduledAt).toLocaleString()} ·{" "}
-                      {formatBRL(b.totalCents)}
+                    <p className="text-sm text-[var(--muted)]">
+                      {new Date(b.scheduledAt).toLocaleString(locale === "pt" ? "pt-BR" : "en-US", {
+                        timeZone: "America/Sao_Paulo",
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })} ·{" "}
+                      {formatBRL(b.totalCents, locale)}
                     </p>
                   </div>
                   <div className="flex gap-2">
-                    <StatusBadge status={b.status} />
+                    <StatusBadge status={b.status} locale={locale} />
                     {b.disputeStatus !== "NONE" && (
-                      <Badge variant="warning">{b.disputeStatus}</Badge>
+                      <Badge variant="warning">{statusLabel(b.disputeStatus, locale)}</Badge>
                     )}
                   </div>
                 </div>
@@ -1020,6 +1087,13 @@ export default function AdminDashboard() {
                       {t.cancelBooking}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="gt-btn gt-btn-danger"
+                    onClick={() => setRefundTarget({ id: b.id, title: b.service.title })}
+                  >
+                    {locale === "pt" ? "Reembolsar" : "Refund"}
+                  </button>
                   {b.disputeStatus === "OPEN" ? (
                     <button
                       type="button"
@@ -1030,7 +1104,7 @@ export default function AdminDashboard() {
                           serviceTitle: b.service.title,
                         })
                       }
-                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white hover:bg-emerald-700"
+                      className="rounded-lg bg-[var(--brand)] px-3 py-1.5 text-sm text-white hover:bg-[var(--brand-dark)]"
                     >
                       {t.resolveDispute}
                     </button>
@@ -1069,7 +1143,7 @@ export default function AdminDashboard() {
                       <Badge variant="warning">{t.banned}</Badge>
                     )}
                   </p>
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-[var(--muted)]">
                     {u.email} · {u.role}
                   </p>
                   {u.banReason && (
@@ -1080,13 +1154,13 @@ export default function AdminDashboard() {
                   <div className="flex gap-2">
                     <button
                       onClick={() => banUser(u.id, !u.isBanned)}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                      className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm"
                     >
                       {u.isBanned ? t.unban : t.ban}
                     </button>
                     <button
                       onClick={() => resetPassword(u.id)}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                      className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm"
                     >
                       {t.resetPassword}
                     </button>
@@ -1100,12 +1174,12 @@ export default function AdminDashboard() {
 
       {tab === "playbooks" && (
         <div className="mt-6 space-y-4">
-          <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <p className="rounded-lg bg-[var(--brand-soft)] px-4 py-3 text-sm text-[var(--brand-dark)]">
             {t.playbookHelp}
           </p>
 
           {playbookMessage && (
-            <p className="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-700">
+            <p className="rounded-lg bg-[var(--background)] px-4 py-2 text-sm text-[var(--ink)]">
               {playbookMessage}
             </p>
           )}
@@ -1118,7 +1192,7 @@ export default function AdminDashboard() {
               setPlaybookSlug("");
               setPlaybookMessage("");
             }}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+            className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm text-white"
           >
             {t.newPlaybook}
           </button>
@@ -1198,7 +1272,7 @@ export default function AdminDashboard() {
                         </button>
                       )}
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">{t.playbookSlugHint}</p>
+                    <p className="mt-1 text-xs text-[var(--muted)]">{t.playbookSlugHint}</p>
                   </div>
                   <div>
                     <label className="mb-1 block text-sm font-medium">
@@ -1266,7 +1340,7 @@ export default function AdminDashboard() {
                   <label className="mb-1 block text-sm font-medium">
                     {t.contentPt}
                   </label>
-                  <p className="mb-1 text-xs text-slate-500">{t.playbookContentHint}</p>
+                  <p className="mb-1 text-xs text-[var(--muted)]">{t.playbookContentHint}</p>
                   <textarea
                     name="content"
                     rows={6}
@@ -1290,7 +1364,7 @@ export default function AdminDashboard() {
                     <label className="mb-1 block text-sm font-medium">
                       {t.playbookStepsPt}
                     </label>
-                    <p className="mb-1 text-xs text-slate-500">{t.playbookStepsHint}</p>
+                    <p className="mb-1 text-xs text-[var(--muted)]">{t.playbookStepsHint}</p>
                     <textarea
                       name="steps"
                       rows={6}
@@ -1324,7 +1398,7 @@ export default function AdminDashboard() {
                 <div className="flex gap-2">
                   <button
                     type="submit"
-                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+                    className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm text-white"
                   >
                     {t.save}
                   </button>
@@ -1349,12 +1423,12 @@ export default function AdminDashboard() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="font-semibold">{pb.title}</p>
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-[var(--muted)]">
                     {categoryDisplayName(locale, pb.category)} · ~{pb.estMinutes} min ·{" "}
-                    <code className="rounded bg-slate-100 px-1">{pb.slug}</code>
+                    <code className="rounded bg-[var(--background)] px-1">{pb.slug}</code>
                   </p>
                   {pb.summary && (
-                    <p className="mt-1 text-sm text-slate-500 line-clamp-2">{pb.summary}</p>
+                    <p className="mt-1 text-sm text-[var(--muted)] line-clamp-2">{pb.summary}</p>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1363,7 +1437,7 @@ export default function AdminDashboard() {
                     href={`/playbooks/${pb.slug}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-sm text-emerald-600 underline"
+                    className="text-sm text-[var(--brand)] underline"
                   >
                     {t.viewOnSite}
                   </a>
@@ -1375,7 +1449,7 @@ export default function AdminDashboard() {
                       setPlaybookSlug(pb.slug);
                       setPlaybookMessage("");
                     }}
-                    className="text-sm text-emerald-600"
+                    className="text-sm text-[var(--brand)]"
                   >
                     {t.edit}
                   </button>
@@ -1402,7 +1476,7 @@ export default function AdminDashboard() {
               setEditingCategory(null);
               setCategoryError("");
             }}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+            className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm text-white"
           >
             {t.newCategory}
           </button>
@@ -1430,9 +1504,9 @@ export default function AdminDashboard() {
                       defaultValue={editingCategory?.slug}
                       required
                       disabled={Boolean(editingCategory)}
-                      className="w-full rounded border px-3 py-2 text-sm disabled:bg-slate-100"
+                      className="w-full rounded border px-3 py-2 text-sm disabled:bg-[var(--background)]"
                     />
-                    <p className="mt-1 text-xs text-slate-500">{t.categorySlugHint}</p>
+                    <p className="mt-1 text-xs text-[var(--muted)]">{t.categorySlugHint}</p>
                   </div>
                   <input
                     name="sortOrder"
@@ -1467,7 +1541,7 @@ export default function AdminDashboard() {
                 <div className="flex gap-2">
                   <button
                     type="submit"
-                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+                    className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm text-white"
                   >
                     {t.save}
                   </button>
@@ -1488,7 +1562,7 @@ export default function AdminDashboard() {
           )}
 
           {categories.length === 0 ? (
-            <p className="text-slate-500">{t.noCategories}</p>
+            <p className="text-[var(--muted)]">{t.noCategories}</p>
           ) : (
             categories.map((cat) => (
               <Card key={cat.id} className="p-4">
@@ -1502,7 +1576,7 @@ export default function AdminDashboard() {
                         </span>
                       )}
                     </p>
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-[var(--muted)]">
                       {cat.slug} · {cat._count.services} {t.tabServices.toLowerCase()} ·{" "}
                       {cat._count.playbooks} {t.tabPlaybooks.toLowerCase()}
                     </p>
@@ -1515,14 +1589,14 @@ export default function AdminDashboard() {
                         setShowNewCategory(false);
                         setCategoryError("");
                       }}
-                      className="text-sm text-emerald-600"
+                      className="text-sm text-[var(--brand)]"
                     >
                       {t.edit}
                     </button>
                     <button
                       type="button"
                       onClick={() => toggleCategoryActive(cat.id, !cat.isActive)}
-                      className="text-sm text-slate-600"
+                      className="text-sm text-[var(--muted)]"
                     >
                       {cat.isActive ? t.deactivate : t.activate}
                     </button>
@@ -1550,7 +1624,7 @@ export default function AdminDashboard() {
               setEditingService(null);
               setServiceError("");
             }}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-700"
+            className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm text-white hover:bg-[var(--brand-dark)]"
           >
             {t.newService}
           </button>
@@ -1578,7 +1652,7 @@ export default function AdminDashboard() {
                     <select
                       name="specialistId"
                       required
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
                     >
                       <option value="">{t.selectSpecialist}</option>
                       {serviceSpecialists.map((sp) => (
@@ -1595,14 +1669,14 @@ export default function AdminDashboard() {
                     placeholder={t.titlePt}
                     defaultValue={editingService?.title}
                     required
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
                   />
                   <input
                     name="titleEn"
                     placeholder={t.titleEn}
                     defaultValue={editingService?.titleEn}
                     required
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
                   />
                 </div>
                 <textarea
@@ -1611,7 +1685,7 @@ export default function AdminDashboard() {
                   defaultValue={editingService?.description}
                   required
                   rows={2}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
                 />
                 <textarea
                   name="descriptionEn"
@@ -1619,14 +1693,14 @@ export default function AdminDashboard() {
                   defaultValue={editingService?.descriptionEn}
                   required
                   rows={2}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
                 />
                 <div className="grid gap-3 md:grid-cols-3">
                   <select
                     name="categoryId"
                     defaultValue={editingService?.categoryId ?? categories[0]?.id}
                     required
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1640,7 +1714,7 @@ export default function AdminDashboard() {
                     required
                     defaultValue={editingService?.priceCents ?? 8000}
                     placeholder={t.price}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
                   />
                   <input
                     name="durationMin"
@@ -1649,13 +1723,13 @@ export default function AdminDashboard() {
                     required
                     defaultValue={editingService?.durationMin ?? 60}
                     placeholder={t.duration}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
                   />
                 </div>
                 <div className="flex gap-2">
                   <button
                     type="submit"
-                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+                    className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm text-white"
                   >
                     {t.save}
                   </button>
@@ -1666,7 +1740,7 @@ export default function AdminDashboard() {
                       setEditingService(null);
                       setServiceError("");
                     }}
-                    className="rounded-lg border border-slate-200 px-4 py-2 text-sm"
+                    className="rounded-lg border border-[var(--line)] px-4 py-2 text-sm"
                   >
                     {t.cancel}
                   </button>
@@ -1676,7 +1750,7 @@ export default function AdminDashboard() {
           )}
 
           {services.length === 0 ? (
-            <p className="text-slate-500">{t.noServices}</p>
+            <p className="text-[var(--muted)]">{t.noServices}</p>
           ) : (
             services.map((svc) => (
               <Card key={svc.id} className="p-4">
@@ -1690,10 +1764,10 @@ export default function AdminDashboard() {
                         </span>
                       )}
                     </p>
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-[var(--muted)]">
                       {svc.specialist.user.name} ·{" "}
                       {categoryDisplayName(locale, svc.category)} ·{" "}
-                      {formatBRL(svc.priceCents)} · {svc.durationMin} min ·{" "}
+                      {formatBRL(svc.priceCents, locale)} · {svc.durationMin} min ·{" "}
                       {svc._count.bookings} {t.bookings.toLowerCase()}
                     </p>
                   </div>
@@ -1705,7 +1779,7 @@ export default function AdminDashboard() {
                         setShowNewService(false);
                         setServiceError("");
                       }}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-emerald-700"
+                      className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm text-[var(--brand-dark)]"
                     >
                       {t.edit}
                     </button>
@@ -1722,7 +1796,7 @@ export default function AdminDashboard() {
                       className={`rounded-lg px-3 py-1.5 text-sm ${
                         svc.isActive
                           ? "border border-red-200 text-red-600"
-                          : "bg-emerald-600 text-white"
+                          : "bg-[var(--brand)] text-white"
                       }`}
                     >
                       {svc.isActive ? t.deactivate : t.activate}
@@ -1778,7 +1852,7 @@ export default function AdminDashboard() {
             </select>
             <button
               onClick={loadReports}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+              className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm text-white"
             >
               {t.applyFilters}
             </button>
@@ -1786,7 +1860,7 @@ export default function AdminDashboard() {
 
           {report && (
             <>
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+              <dl className="gt-ops-strip">
                 {[
                   { label: t.totalBookings, value: report.summary.totalBookings },
                   { label: t.completed, value: report.summary.completedBookings },
@@ -1794,19 +1868,19 @@ export default function AdminDashboard() {
                   { label: t.openDisputes, value: report.summary.openDisputes },
                   {
                     label: t.revenue,
-                    value: formatBRL(report.summary.revenueCents),
+                    value: formatBRL(report.summary.revenueCents, locale),
                   },
                   {
                     label: t.platformFee,
-                    value: formatBRL(report.summary.platformFeeCents),
+                    value: formatBRL(report.summary.platformFeeCents, locale),
                   },
                 ].map((item) => (
-                  <Card key={item.label} className="p-4">
-                    <p className="text-xl font-bold text-emerald-600">{item.value}</p>
-                    <p className="text-sm text-slate-600">{item.label}</p>
-                  </Card>
+                  <div key={item.label}>
+                    <dt className="text-sm text-[var(--muted)]">{item.label}</dt>
+                    <dd className="mt-1 text-lg font-bold">{item.value}</dd>
+                  </div>
                 ))}
-              </div>
+              </dl>
 
               <ReportsCharts
                 data={{
@@ -1843,13 +1917,13 @@ export default function AdminDashboard() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="font-medium">{p.serviceTitle}</p>
-                        <p className="text-sm text-slate-600">
-                          {p.specialistName} · {formatBRL(p.payoutCents)} (80%)
+                        <p className="text-sm text-[var(--muted)]">
+                          {p.specialistName} · {formatBRL(p.payoutCents, locale)} (80%)
                         </p>
                       </div>
                       <button
                         onClick={() => createPayout(p.bookingId)}
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white"
+                        className="rounded-lg bg-[var(--brand)] px-3 py-1.5 text-sm text-white"
                       >
                         {t.createPayout}
                       </button>
@@ -1864,22 +1938,26 @@ export default function AdminDashboard() {
             <h3 className="font-semibold">{t.payoutHistory}</h3>
             <div className="mt-3 space-y-2">
               {payouts.length === 0 ? (
-                <p className="text-slate-500">{t.noPayouts}</p>
+                <p className="text-[var(--muted)]">{t.noPayouts}</p>
               ) : (
                 payouts.map((p) => (
                   <Card key={p.id} className="p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="font-medium">
-                          {p.specialist.user.name} — {formatBRL(p.amountCents)}
+                          {p.specialist.user.name} — {formatBRL(p.amountCents, locale)}
                         </p>
-                        <p className="text-sm text-slate-600">
+                        <p className="text-sm text-[var(--muted)]">
                           {p.booking?.service.title ?? p.packageBooking?.package.title ?? t.manualPayout}
                         </p>
-                        <p className="text-sm text-slate-500">
+                        <p className="text-sm text-[var(--muted)]">
                           {t.payoutAvailableAt}:{" "}
                           {p.eligibleAt
-                            ? new Date(p.eligibleAt).toLocaleString()
+                            ? new Date(p.eligibleAt).toLocaleString(locale === "pt" ? "pt-BR" : "en-US", {
+                                timeZone: "America/Sao_Paulo",
+                                dateStyle: "medium",
+                                timeStyle: "short",
+                              })
                             : "—"}
                         </p>
                       </div>
@@ -1888,7 +1966,7 @@ export default function AdminDashboard() {
                         {p.status === "PENDING" && (
                           <button
                             onClick={() => markPayoutPaid(p.id)}
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white"
+                            className="rounded-lg bg-[var(--brand)] px-3 py-1.5 text-sm text-white"
                           >
                             {t.markPaid}
                           </button>
@@ -1905,7 +1983,7 @@ export default function AdminDashboard() {
 
       {tab === "audit" && (
         <div className="mt-6 space-y-4">
-          <p className="text-sm text-slate-600">{t.audit.help}</p>
+          <p className="text-sm text-[var(--muted)]">{t.audit.help}</p>
 
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -1913,7 +1991,7 @@ export default function AdminDashboard() {
               onChange={(e) =>
                 setAuditFilter(e.target.value as "all" | AuditCategoryFilter)
               }
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+              className="rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm text-[var(--ink)]"
             >
               <option value="all">{t.audit.filterAll}</option>
               {AUDIT_FILTER_CATEGORIES.map((category) => (
@@ -1934,7 +2012,7 @@ export default function AdminDashboard() {
           </div>
 
           {auditLogs.length === 0 ? (
-            <p className="text-slate-500">{t.noAuditLogs}</p>
+            <p className="text-[var(--muted)]">{t.noAuditLogs}</p>
           ) : (
             (() => {
               const filtered =
@@ -1945,7 +2023,7 @@ export default function AdminDashboard() {
                     );
 
               if (filtered.length === 0) {
-                return <p className="text-slate-500">{t.noAuditLogs}</p>;
+                return <p className="text-[var(--muted)]">{t.noAuditLogs}</p>;
               }
 
               const groups = groupAuditLogsByDate(filtered, locale, {
@@ -1955,7 +2033,7 @@ export default function AdminDashboard() {
 
               return groups.map((group) => (
                 <section key={group.label} className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
                     {group.label}
                   </h3>
                   <div className="space-y-2">
@@ -1966,7 +2044,7 @@ export default function AdminDashboard() {
                       return (
                         <div
                           key={log.id}
-                          className="flex gap-3 rounded-xl border border-slate-100 bg-white px-4 py-3 shadow-sm"
+                          className="flex gap-3 rounded-xl border border-[var(--line)] bg-white px-4 py-3 shadow-sm"
                         >
                           <div
                             className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${style.bg} ${style.text}`}
@@ -1978,7 +2056,7 @@ export default function AdminDashboard() {
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <p className="font-medium text-slate-900">
+                                  <p className="font-medium text-[var(--ink)]">
                                     {display.title}
                                   </p>
                                   <Badge variant={display.badgeVariant}>
@@ -1994,13 +2072,13 @@ export default function AdminDashboard() {
                                     }
                                   </Badge>
                                 </div>
-                                <p className="mt-0.5 text-sm text-slate-600">
+                                <p className="mt-0.5 text-sm text-[var(--muted)]">
                                   {display.summary}
                                 </p>
                               </div>
                               <time
                                 dateTime={log.createdAt}
-                                className="shrink-0 text-xs text-slate-400"
+                                className="shrink-0 text-xs text-[var(--muted)]"
                                 title={new Date(log.createdAt).toLocaleString(
                                   locale === "pt" ? "pt-BR" : "en-US",
                                 )}
@@ -2008,7 +2086,7 @@ export default function AdminDashboard() {
                                 {formatAuditTimestamp(log.createdAt, locale)}
                               </time>
                             </div>
-                            <p className="mt-1.5 text-xs text-slate-500">
+                            <p className="mt-1.5 text-xs text-[var(--muted)]">
                               {t.by} {log.admin.name}
                             </p>
                           </div>
@@ -2034,7 +2112,7 @@ export default function AdminDashboard() {
         onCancel={closeBookingDialog}
       >
         {bookingDialog?.type === "cancel" && (
-          <p className="mt-2 text-sm font-medium text-slate-800">
+          <p className="mt-2 text-sm font-medium text-[var(--ink)]">
             {bookingDialog.serviceTitle}
           </p>
         )}
@@ -2052,7 +2130,7 @@ export default function AdminDashboard() {
         onConfirm={confirmBookingDialog}
         onCancel={closeBookingDialog}
       >
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-[var(--ink)]">
           {t.disputeNotes}
           <textarea
             value={disputeNotesInput}
@@ -2062,7 +2140,7 @@ export default function AdminDashboard() {
             }}
             rows={4}
             placeholder={t.disputeNotesPlaceholder}
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
           />
         </label>
         {actionError && (
@@ -2091,11 +2169,73 @@ export default function AdminDashboard() {
         onCancel={() => setDeleteServiceTarget(null)}
       >
         {deleteServiceTarget && (
-          <p className="mt-2 text-sm font-medium text-slate-800">
+          <p className="mt-2 text-sm font-medium text-[var(--ink)]">
             {deleteServiceTarget.title}
           </p>
         )}
       </ConfirmDialog>
+      <ConfirmDialog
+        open={specialistDecision !== null}
+        title={
+          specialistDecision?.status === "APPROVED"
+            ? locale === "pt"
+              ? "Aprovar especialista?"
+              : "Approve specialist?"
+            : locale === "pt"
+              ? "Rejeitar especialista?"
+              : "Reject specialist?"
+        }
+        description={
+          specialistDecision
+            ? `${specialistDecision.name}. ${
+                specialistDecision.status === "APPROVED"
+                  ? locale === "pt"
+                    ? "O perfil poderá aparecer no catálogo se documento e vídeo estiverem verificados."
+                    : "The profile can appear in the catalog if the document and video are verified."
+                  : locale === "pt"
+                    ? "O especialista não poderá receber reservas públicas."
+                    : "The specialist will not be able to receive public bookings."
+              }`
+            : undefined
+        }
+        confirmLabel={specialistDecision?.status === "APPROVED" ? t.approve : t.reject}
+        cancelLabel={t.goBack}
+        confirmVariant={specialistDecision?.status === "REJECTED" ? "danger" : "primary"}
+        onConfirm={() => {
+          if (!specialistDecision) return;
+          void updateSpecialistStatus(specialistDecision.id, specialistDecision.status);
+          setSpecialistDecision(null);
+        }}
+        onCancel={() => setSpecialistDecision(null)}
+      />
+      <ConfirmDialog
+        open={refundTarget !== null}
+        title={locale === "pt" ? "Reembolsar esta reserva?" : "Refund this booking?"}
+        description={
+          refundTarget
+            ? `${refundTarget.title}. ${
+                locale === "pt"
+                  ? "O pagamento volta conforme a política publicada e o repasse pendente é retido."
+                  : "Payment returns according to the published policy and any pending payout is held."
+              }`
+            : undefined
+        }
+        confirmLabel={locale === "pt" ? "Reembolsar" : "Refund"}
+        cancelLabel={t.goBack}
+        confirmVariant="danger"
+        onConfirm={() => {
+          if (!refundTarget) return;
+          void fetch("/api/admin/refunds", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ bookingId: refundTarget.id }),
+          }).then(() => {
+            setRefundTarget(null);
+            loadBookings();
+          });
+        }}
+        onCancel={() => setRefundTarget(null)}
+      />
     </div>
   );
 }

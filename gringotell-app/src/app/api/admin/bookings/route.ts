@@ -2,8 +2,8 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
-import type { BookingStatus, DisputeStatus } from "@prisma/client";
-import { refundPayment } from "@/lib/payments";
+import type { BookingStatus, DisputeStatus, PaymentStatus } from "@prisma/client";
+import { settleCancellationPayment } from "@/lib/refunds";
 import { omitPrivateSpecialistFields } from "@/lib/specialist-profile";
 
 export async function GET(request: NextRequest) {
@@ -68,19 +68,20 @@ export async function PATCH(request: NextRequest) {
     return jsonError("bookingId required");
   }
 
-  if (status === "CANCELLED") {
-    const existing = await prisma.booking.findUnique({ where: { id: bookingId } });
-    if (existing && !existing.isDemo && existing.stripePaymentIntentId) {
-      await refundPayment(existing.stripePaymentIntentId);
-    }
-  }
+  const existing =
+    status === "CANCELLED"
+      ? await prisma.booking.findUnique({ where: { id: bookingId } })
+      : null;
+  const settled = existing
+    ? await settleCancellationPayment({ ...existing, actor: "admin" })
+    : null;
 
   const data: {
     status?: BookingStatus;
     disputeStatus?: DisputeStatus;
     disputeNotes?: string;
     adminNotes?: string;
-    paymentStatus?: "REFUNDED";
+    paymentStatus?: PaymentStatus;
   } = {};
 
   if (status) data.status = status;
@@ -88,8 +89,8 @@ export async function PATCH(request: NextRequest) {
   if (disputeNotes !== undefined) data.disputeNotes = disputeNotes;
   if (adminNotes !== undefined) data.adminNotes = adminNotes;
 
-  if (status === "CANCELLED") {
-    data.paymentStatus = "REFUNDED";
+  if (settled) {
+    data.paymentStatus = settled.paymentStatus;
   }
 
   if (Object.keys(data).length === 0) {

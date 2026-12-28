@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useLocale } from "@/components/LocaleProvider";
 import { categoryDisplayName } from "@/lib/i18n";
 import { MaskedInput } from "@/components/MaskedInput";
 import { MediaPreviewModal, type MediaHint } from "@/components/ui";
 import { parseBRLInputToCents } from "@/lib/format-input";
 import { AvailabilityEditor } from "@/components/AvailabilityEditor";
+import { LoadingRoute } from "@/components/route/LoadingRoute";
+import { formatBRL } from "@/lib/config";
+import { formatDateTime } from "@/lib/format";
 
 type Category = {
   id: string;
@@ -27,6 +30,7 @@ type Profile = {
   user?: { phone: string | null; email: string; name: string };
   services: {
     id: string;
+    title: string;
     titleEn: string;
     priceCents: number;
     isActive: boolean;
@@ -43,7 +47,6 @@ function verificationStatusLabel(
 }
 
 export default function SpecialistDashboard() {
-  const router = useRouter();
   const { locale, strings } = useLocale();
   const s = strings.specialist;
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -57,6 +60,23 @@ export default function SpecialistDashboard() {
     type: "id" | "video";
     fileName: string;
   } | null>(null);
+  const [todayBookings, setTodayBookings] = useState<
+    { id: string; scheduledAt: string; status: string; service: { title: string; titleEn: string }; client: { name: string } }[]
+  >([]);
+  const [earnings, setEarnings] = useState<
+    {
+      id: string;
+      amountCents: number;
+      status: string;
+      eligibleAt: string | null;
+      paidAt: string | null;
+      heldReason: string | null;
+      title: string | null;
+      titleEn: string | null;
+      totalCents: number;
+      platformFeeCents: number;
+    }[]
+  >([]);
   const [mediaPreview, setMediaPreview] = useState<{
     url: string;
     title: string;
@@ -68,25 +88,25 @@ export default function SpecialistDashboard() {
   useEffect(() => {
     Promise.all([
       fetch("/api/specialist/profile").then((r) => {
-        if (r.status === 401) {
-          router.push("/login");
-          return null;
-        }
-        if (r.status === 403) {
-          router.push("/");
-          return null;
-        }
+        if (r.status === 401 || r.status === 403) return null;
         return r.json();
       }),
       fetch("/api/categories").then((r) => r.json()),
-    ]).then(([profileData, categoriesData]) => {
-      // Stay on loading while redirecting after 401
-      if (!profileData) return;
+      fetch("/api/bookings").then((r) => (r.ok ? r.json() : { bookings: [] })),
+      fetch("/api/specialist/earnings").then((r) => (r.ok ? r.json() : { payouts: [] })),
+    ]).then(([profileData, categoriesData, bookingsData, earningsData]) => {
+      if (!profileData) {
+        setError(locale === "pt" ? "Não foi possível carregar o painel." : "Could not load the dashboard.");
+        setLoading(false);
+        return;
+      }
       setProfile(profileData.profile);
       if (categoriesData?.categories) setCategories(categoriesData.categories);
+      setTodayBookings(bookingsData.bookings ?? []);
+      setEarnings(earningsData.payouts ?? []);
       setLoading(false);
     });
-  }, [router]);
+  }, [locale]);
 
   const verificationComplete =
     Boolean(profile?.idDocumentUrl) && Boolean(profile?.videoIntroUrl);
@@ -236,16 +256,56 @@ export default function SpecialistDashboard() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center text-slate-500">
-        {s.loading}
-      </div>
+      <LoadingRoute
+        className="gt-container min-h-[40vh]"
+        label={locale === "pt" ? "Carregando seu painel" : "Loading your dashboard"}
+      />
     );
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12">
-      <h1 className="text-3xl font-bold">{s.title}</h1>
-      <p className="mt-2 text-slate-600">{s.subtitle}</p>
+    <div className="gt-ops gt-container max-w-3xl py-12">
+      <h1 className="gt-h1">{s.title}</h1>
+      <p className="mt-2 text-[var(--muted)]">{s.subtitle}</p>
+      <nav className="mt-4 flex flex-wrap gap-2" aria-label={locale === "pt" ? "Áreas do especialista" : "Specialist areas"}>
+        <a href="#today" className="gt-chip">{locale === "pt" ? "Hoje" : "Today"}</a>
+        <a href="#agenda" className="gt-chip">{locale === "pt" ? "Agenda" : "Schedule"}</a>
+        <a href="#services" className="gt-chip">{locale === "pt" ? "Serviços" : "Services"}</a>
+        <a href="#verification" className="gt-chip">{locale === "pt" ? "Verificação" : "Verification"}</a>
+        <a href="#earnings" className="gt-chip">{locale === "pt" ? "Ganhos" : "Earnings"}</a>
+        <Link href="/bookings" className="gt-chip">{locale === "pt" ? "Reservas" : "Bookings"}</Link>
+      </nav>
+      <section id="today" className="mt-8">
+        <h2 className="gt-h3">{locale === "pt" ? "Hoje" : "Today"}</h2>
+        {todayBookings.filter((booking) => booking.status !== "CANCELLED" && booking.status !== "COMPLETED").length === 0 ? (
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            {locale === "pt" ? "Nenhum atendimento pendente." : "No upcoming appointments."}
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {todayBookings
+              .filter((booking) => booking.status !== "CANCELLED" && booking.status !== "COMPLETED")
+              .slice(0, 5)
+              .map((booking) => (
+                <li key={booking.id} className="rounded-lg border border-[var(--line)] bg-white px-4 py-3 text-sm">
+                  <a href={`/bookings/${booking.id}`} className="font-semibold text-[var(--brand)]">
+                    {locale === "pt" ? booking.service.title : booking.service.titleEn}
+                  </a>
+                  <p className="text-[var(--muted)]">
+                    {booking.client.name} · {formatDateTime(booking.scheduledAt, locale)}
+                  </p>
+                </li>
+              ))}
+          </ul>
+        )}
+      </section>
+      {profile?.verificationStatus !== "APPROVED" && (
+        <p className="mt-4 rounded-lg bg-[var(--warning-soft)] px-4 py-3 text-sm">
+          {locale === "pt"
+            ? "Seu perfil ainda não está aprovado. O catálogo e as reservas públicas ficam bloqueados até a verificação."
+            : "Your profile is not approved yet. The public catalog and bookings stay blocked until verification."}
+        </p>
+      )}
 
       {profile && (
         <p className="mt-2 text-sm">
@@ -253,7 +313,7 @@ export default function SpecialistDashboard() {
           <span
             className={
               profile.verificationStatus === "APPROVED"
-                ? "font-medium text-emerald-600"
+                ? "font-medium text-[var(--brand)]"
                 : profile.verificationStatus === "REJECTED"
                   ? "font-medium text-red-600"
                   : "font-medium text-amber-600"
@@ -265,7 +325,7 @@ export default function SpecialistDashboard() {
       )}
 
       {message && (
-        <p className="mt-4 rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-800">
+        <p className="mt-4 rounded-lg bg-[var(--brand-soft)] px-4 py-2 text-sm text-[var(--brand-dark)]">
           {message}
         </p>
       )}
@@ -277,11 +337,12 @@ export default function SpecialistDashboard() {
       )}
 
       <form
+        id="verification"
         onSubmit={saveVerification}
         className="mt-8 space-y-4 rounded-xl border border-amber-200 bg-amber-50/40 p-6"
       >
         <h2 className="font-semibold">{s.verification}</h2>
-        <p className="text-sm text-slate-600">{s.verificationDesc}</p>
+        <p className="text-sm text-[var(--muted)]">{s.verificationDesc}</p>
 
         {profile?.verificationStatus === "PENDING" && (
           <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900">
@@ -289,10 +350,10 @@ export default function SpecialistDashboard() {
           </p>
         )}
 
-        <div className="rounded-lg border border-slate-200 bg-white/80 px-4 py-3">
-          <p className="text-sm font-medium text-slate-800">{s.verificationChecklist}</p>
+        <div className="rounded-lg border border-[var(--line)] bg-white/80 px-4 py-3">
+          <p className="text-sm font-medium text-[var(--ink)]">{s.verificationChecklist}</p>
           <ul className="mt-2 space-y-1 text-sm">
-            <li className={profile?.idDocumentUrl ? "text-emerald-700" : "text-slate-500"}>
+            <li className={profile?.idDocumentUrl ? "text-[var(--brand-dark)]" : "text-[var(--muted)]"}>
               {profile?.idDocumentUrl ? "✓" : "○"} {s.idDocument} —{" "}
               {profile?.idDocumentUrl ? (
                 <button
@@ -312,7 +373,7 @@ export default function SpecialistDashboard() {
                 s.uploadedMissing
               )}
             </li>
-            <li className={profile?.videoIntroUrl ? "text-emerald-700" : "text-slate-500"}>
+            <li className={profile?.videoIntroUrl ? "text-[var(--brand-dark)]" : "text-[var(--muted)]"}>
               {profile?.videoIntroUrl ? "✓" : "○"} {s.videoIntro} —{" "}
               {profile?.videoIntroUrl ? (
                 <button
@@ -345,19 +406,19 @@ export default function SpecialistDashboard() {
             required
             defaultValue={profile?.user?.phone ?? ""}
             placeholder={s.phonePlaceholder}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+            className="w-full rounded-lg border border-[var(--line)] bg-white px-3 py-2"
           />
         </div>
 
         <div
           className={`rounded-lg border p-4 ${
             profile?.idDocumentUrl
-              ? "border-emerald-200 bg-emerald-50/50"
-              : "border-slate-200 bg-white/50"
+              ? "border-[var(--brand)] bg-[var(--brand-soft)]"
+              : "border-[var(--line)] bg-white/50"
           }`}
         >
           <label className="mb-1 block text-sm font-medium">{s.idDocument}</label>
-          <p className="mb-2 text-xs text-slate-500">{s.idDocumentHint}</p>
+          <p className="mb-2 text-xs text-[var(--muted)]">{s.idDocumentHint}</p>
           <input
             ref={idInputRef}
             type="file"
@@ -374,12 +435,12 @@ export default function SpecialistDashboard() {
               type="button"
               disabled={uploading === "id"}
               onClick={() => idInputRef.current?.click()}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
+              className="rounded-lg border border-[var(--line)] bg-white px-4 py-2 text-sm hover:bg-[var(--background)] disabled:opacity-50"
             >
               {uploading === "id" ? s.uploading : s.uploadId}
             </button>
             {profile?.idDocumentUrl && (
-              <span className="inline-flex items-center gap-2 text-sm text-emerald-700">
+              <span className="inline-flex items-center gap-2 text-sm text-[var(--brand-dark)]">
                 <span className="font-medium">✓ {s.uploadedOk}</span>
                 <button
                   type="button"
@@ -398,19 +459,19 @@ export default function SpecialistDashboard() {
             )}
           </div>
           {lastUploaded?.type === "id" && (
-            <p className="mt-2 text-xs text-emerald-700">{lastUploaded.fileName}</p>
+            <p className="mt-2 text-xs text-[var(--brand-dark)]">{lastUploaded.fileName}</p>
           )}
         </div>
 
         <div
           className={`rounded-lg border p-4 ${
             profile?.videoIntroUrl
-              ? "border-emerald-200 bg-emerald-50/50"
-              : "border-slate-200 bg-white/50"
+              ? "border-[var(--brand)] bg-[var(--brand-soft)]"
+              : "border-[var(--line)] bg-white/50"
           }`}
         >
           <label className="mb-1 block text-sm font-medium">{s.videoIntro}</label>
-          <p className="mb-2 text-xs text-slate-500">{s.videoIntroHint}</p>
+          <p className="mb-2 text-xs text-[var(--muted)]">{s.videoIntroHint}</p>
           <input
             ref={videoInputRef}
             type="file"
@@ -427,12 +488,12 @@ export default function SpecialistDashboard() {
               type="button"
               disabled={uploading === "video"}
               onClick={() => videoInputRef.current?.click()}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
+              className="rounded-lg border border-[var(--line)] bg-white px-4 py-2 text-sm hover:bg-[var(--background)] disabled:opacity-50"
             >
               {uploading === "video" ? s.uploading : s.uploadVideo}
             </button>
             {profile?.videoIntroUrl && (
-              <span className="inline-flex items-center gap-2 text-sm text-emerald-700">
+              <span className="inline-flex items-center gap-2 text-sm text-[var(--brand-dark)]">
                 <span className="font-medium">✓ {s.uploadedOk}</span>
                 <button
                   type="button"
@@ -451,14 +512,14 @@ export default function SpecialistDashboard() {
             )}
           </div>
           {lastUploaded?.type === "video" && (
-            <p className="mt-2 text-xs text-emerald-700">{lastUploaded.fileName}</p>
+            <p className="mt-2 text-xs text-[var(--brand-dark)]">{lastUploaded.fileName}</p>
           )}
         </div>
 
         <button
           type="submit"
           disabled={saving}
-          className="rounded-lg bg-emerald-600 px-6 py-2 text-white hover:bg-emerald-700 disabled:opacity-50"
+          className="rounded-lg bg-[var(--brand)] px-6 py-2 text-white hover:bg-[var(--brand-dark)] disabled:opacity-50"
         >
           {s.saveVerification}
         </button>
@@ -466,7 +527,7 @@ export default function SpecialistDashboard() {
 
       <form
         onSubmit={saveProfile}
-        className="mt-8 space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        className="mt-8 space-y-4 rounded-xl border border-[var(--line)] bg-white p-6"
       >
         <h2 className="font-semibold">{s.yourProfile}</h2>
         <div>
@@ -476,7 +537,7 @@ export default function SpecialistDashboard() {
             required
             rows={4}
             defaultValue={profile?.bio}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            className="w-full rounded-lg border border-[var(--line)] px-3 py-2"
           />
         </div>
         <div>
@@ -486,7 +547,7 @@ export default function SpecialistDashboard() {
             required
             defaultValue={profile?.languages}
             placeholder={s.languagesPlaceholder}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            className="w-full rounded-lg border border-[var(--line)] px-3 py-2"
           />
         </div>
         <div>
@@ -494,7 +555,7 @@ export default function SpecialistDashboard() {
           <select
             name="categories"
             defaultValue={profile?.categories ?? categories[0]?.slug}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            className="w-full rounded-lg border border-[var(--line)] px-3 py-2"
           >
             {categories.map((cat) => (
               <option key={cat.id} value={cat.slug}>
@@ -506,22 +567,22 @@ export default function SpecialistDashboard() {
         <button
           type="submit"
           disabled={saving}
-          className="rounded-lg bg-emerald-600 px-6 py-2 text-white hover:bg-emerald-700 disabled:opacity-50"
+          className="rounded-lg bg-[var(--brand)] px-6 py-2 text-white hover:bg-[var(--brand-dark)] disabled:opacity-50"
         >
           {s.saveProfile}
         </button>
       </form>
 
       {profile?.services && profile.services.length > 0 && (
-        <div className="mt-8">
+        <div id="services" className="mt-8">
           <h2 className="font-semibold">{s.yourServices}</h2>
           <ul className="mt-4 space-y-2">
             {profile.services.map((svc) => (
               <li
                 key={svc.id}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm"
+                className="rounded-lg border border-[var(--line)] bg-white px-4 py-3 text-sm"
               >
-                {svc.titleEn} — R$ {(svc.priceCents / 100).toFixed(0)}
+                {locale === "pt" ? svc.title : svc.titleEn} — {formatBRL(svc.priceCents, locale)}
               </li>
             ))}
           </ul>
@@ -536,79 +597,113 @@ export default function SpecialistDashboard() {
 
       <form
         onSubmit={addService}
-        className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        className="mt-4 space-y-4 rounded-xl border border-[var(--line)] bg-white p-6"
       >
         <h2 className="font-semibold">{s.addService}</h2>
         <div className="grid gap-4 md:grid-cols-2">
-          <input
-            name="title"
-            required
-            placeholder={s.titlePt}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
-          <input
-            name="titleEn"
-            required
-            placeholder={s.titleEn}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
+          <label className="text-sm font-semibold">
+            {s.titlePt}
+            <input name="title" required className="gt-input mt-1" />
+          </label>
+          <label className="text-sm font-semibold">
+            {s.titleEn}
+            <input name="titleEn" required className="gt-input mt-1" />
+          </label>
         </div>
-        <textarea
-          name="description"
-          required
-          rows={2}
-          placeholder={s.descPt}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2"
-        />
-        <textarea
-          name="descriptionEn"
-          required
-          rows={2}
-          placeholder={s.descEn}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2"
-        />
+        <label className="block text-sm font-semibold">
+          {s.descPt}
+          <textarea name="description" required rows={2} className="gt-textarea mt-1" />
+        </label>
+        <label className="block text-sm font-semibold">
+          {s.descEn}
+          <textarea name="descriptionEn" required rows={2} className="gt-textarea mt-1" />
+        </label>
         <div className="grid gap-4 md:grid-cols-3">
-          <select
-            name="categoryId"
-            required
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          >
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {categoryDisplayName(locale, cat)}
-              </option>
-            ))}
-          </select>
-          <MaskedInput
-            mask="brl"
-            name="priceCents"
-            required
-            placeholder={s.price}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
-          <input
-            name="durationMin"
-            type="number"
-            required
-            min={15}
-            placeholder={s.duration}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
+          <label className="text-sm font-semibold">
+            {s.categories}
+            <select name="categoryId" required className="gt-select mt-1">
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {categoryDisplayName(locale, cat)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-semibold">
+            {s.price}
+            <MaskedInput mask="brl" name="priceCents" required className="gt-input mt-1" />
+          </label>
+          <label className="text-sm font-semibold">
+            {s.duration}
+            <input name="durationMin" type="number" required min={15} className="gt-input mt-1" />
+          </label>
         </div>
         <button
           type="submit"
-          className="rounded-lg bg-emerald-600 px-6 py-2 text-white hover:bg-emerald-700"
+          className="rounded-lg bg-[var(--brand)] px-6 py-2 text-white hover:bg-[var(--brand-dark)]"
         >
           {s.addService}
         </button>
       </form>
 
-      <AvailabilityEditor />
+      <div id="agenda">
+        <AvailabilityEditor />
+      </div>
+
+      <section id="earnings" className="mt-8">
+        <h2 className="gt-h3">{locale === "pt" ? "Ganhos" : "Earnings"}</h2>
+        {earnings.length === 0 ? (
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            {locale === "pt" ? "Nenhum repasse registrado ainda." : "No payouts recorded yet."}
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {earnings.map((payout) => (
+              <li key={payout.id} className="rounded-lg border border-[var(--line)] bg-white px-4 py-3 text-sm">
+                <p className="font-semibold">
+                  {locale === "pt" ? payout.title : payout.titleEn} · {formatBRL(payout.amountCents, locale)}
+                </p>
+                <p className="text-[var(--muted)]">
+                  {locale === "pt" ? "Total" : "Total"} {formatBRL(payout.totalCents, locale)}
+                  {" · "}
+                  {locale === "pt" ? "Taxa" : "Fee"} {formatBRL(payout.platformFeeCents, locale)}
+                  {" · "}
+                  {payout.status === "PAID"
+                    ? locale === "pt"
+                      ? "Repassado"
+                      : "Paid out"
+                    : payout.status === "PENDING"
+                      ? locale === "pt"
+                        ? "A receber"
+                        : "Receivable"
+                      : payout.status === "PROCESSING"
+                        ? locale === "pt"
+                          ? "Em processamento"
+                          : "Processing"
+                        : locale === "pt"
+                          ? "Falhou"
+                          : "Failed"}
+                </p>
+                {payout.eligibleAt && (
+                  <p className="text-[var(--muted)]">
+                    {locale === "pt" ? "Disponível em" : "Available on"} {formatDateTime(payout.eligibleAt, locale)}
+                  </p>
+                )}
+                {payout.heldReason && (
+                  <p className="text-[var(--warning)]">
+                    {locale === "pt" ? "Retenção" : "Hold"}: {payout.heldReason}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="mt-6">
-        <a href="/bookings" className="text-sm text-emerald-600 hover:underline">
+        <Link href="/bookings" className="gt-link">
           {s.viewBookings} →
-        </a>
+        </Link>
       </div>
 
       <MediaPreviewModal

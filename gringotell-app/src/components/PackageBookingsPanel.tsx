@@ -3,12 +3,15 @@
 import { useEffect, useState } from "react";
 import { useLocale } from "@/components/LocaleProvider";
 import { formatBRL } from "@/lib/config";
-import { Card, Badge } from "@/components/ui";
+import { formatDateTime } from "@/lib/format";
+import { Card, StatusBadge } from "@/components/ui";
 import { BookingPilotActions } from "@/components/BookingPilotActions";
+import type { BookingStatus } from "@prisma/client";
 
 type Step = {
   id: string;
   status: string;
+  scheduledAt: string | null;
   summaryPt: string | null;
   summaryEn: string | null;
   pendingPt: string | null;
@@ -33,6 +36,13 @@ type PackageBooking = {
   steps: Step[];
 };
 
+function pendingText(value: string | null) {
+  if (!value) return "";
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === "none" || trimmed.toLowerCase() === "nenhum") return "";
+  return trimmed;
+}
+
 export function PackageBookingsPanel({ role }: { role: string }) {
   const { locale, strings } = useLocale();
   const isPt = locale === "pt";
@@ -53,7 +63,7 @@ export function PackageBookingsPanel({ role }: { role: string }) {
 
   return (
     <section className="mt-10 space-y-4">
-      <h2 className="text-xl font-semibold">{isPt ? "Pacotes" : "Packages"}</h2>
+      <h2 className="gt-h3">{isPt ? "Pacotes" : "Packages"}</h2>
       {bookings.map((booking) => (
         <Card key={booking.id}>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -61,75 +71,92 @@ export function PackageBookingsPanel({ role }: { role: string }) {
               <h3 className="font-semibold">
                 {isPt ? booking.package.title : booking.package.titleEn}
               </h3>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-[var(--muted)]">
                 {role === "SPECIALIST"
                   ? booking.client.name
                   : booking.specialist.user.name}
               </p>
-              <p className="text-sm text-slate-500">
-                {new Date(booking.scheduledAt).toLocaleString(isPt ? "pt-BR" : "en-US", {
-                  timeZone: "America/Sao_Paulo",
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}
+              <p className="text-sm text-[var(--muted)]">
+                {formatDateTime(booking.scheduledAt, locale)}
               </p>
             </div>
             <div className="text-right">
-              <Badge variant={booking.status === "COMPLETED" ? "success" : "warning"}>
-                {strings.status[booking.status as keyof typeof strings.status] ?? booking.status}
-              </Badge>
-              <p className="mt-2 font-semibold text-emerald-700">{formatBRL(booking.totalCents)}</p>
+              <StatusBadge
+                status={booking.status}
+                label={strings.status[booking.status as BookingStatus] ?? booking.status}
+              />
+              <p className="mt-2 font-semibold">{formatBRL(booking.totalCents, locale)}</p>
             </div>
           </div>
           <ol className="mt-4 space-y-3">
-            {booking.steps.map((step) => (
-              <li key={step.id} className="rounded-lg bg-slate-50 p-3 text-sm">
-                <p className="font-medium">
-                  {isPt ? step.packageStep.title : step.packageStep.titleEn} · {step.status}
-                </p>
-                {(step.summaryEn || step.summaryPt) && (
-                  <p className="mt-1 text-slate-600">
-                    {isPt ? step.summaryPt : step.summaryEn}
+            {booking.steps.map((step) => {
+              const pending = pendingText(isPt ? step.pendingPt : step.pendingEn);
+              const stepLabel =
+                strings.status[step.status as keyof typeof strings.status] ?? step.status;
+              return (
+                <li key={step.id} className="rounded-lg bg-[var(--ground)] p-3 text-sm">
+                  <p className="font-medium">
+                    {isPt ? step.packageStep.title : step.packageStep.titleEn} · {stepLabel}
                   </p>
-                )}
-                {(step.pendingEn || step.pendingPt) && (
-                  <p className="mt-1 text-amber-800">
-                    {isPt ? "Pendente: " : "Pending: "}
-                    {isPt ? step.pendingPt : step.pendingEn}
-                  </p>
-                )}
-                {role === "SPECIALIST" && step.status !== "COMPLETED" && (
-                  <form
-                    className="mt-2 grid gap-2"
-                    onSubmit={async (event) => {
-                      event.preventDefault();
-                      const form = new FormData(event.currentTarget);
-                      await fetch(`/api/package-bookings/${booking.id}/steps/${step.id}`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          summaryPt: form.get("summaryPt"),
-                          summaryEn: form.get("summaryEn"),
-                          pendingPt: form.get("pendingPt"),
-                          pendingEn: form.get("pendingEn"),
-                        }),
-                      });
-                      const res = await fetch("/api/package-bookings");
-                      const data = await res.json();
-                      setBookings(data.bookings ?? []);
-                    }}
-                  >
-                    <input name="summaryEn" placeholder="Summary EN" className="rounded border px-2 py-1" />
-                    <input name="summaryPt" placeholder="Resumo PT" className="rounded border px-2 py-1" />
-                    <input name="pendingEn" placeholder="Pending EN" className="rounded border px-2 py-1" />
-                    <input name="pendingPt" placeholder="Pendente PT" className="rounded border px-2 py-1" />
-                    <button className="rounded bg-emerald-600 px-3 py-1 text-white">
-                      {isPt ? "Concluir etapa" : "Complete step"}
-                    </button>
-                  </form>
-                )}
-              </li>
-            ))}
+                  {step.scheduledAt && (
+                    <p className="mt-1 text-[var(--muted)]">{formatDateTime(step.scheduledAt, locale)}</p>
+                  )}
+                  {(step.summaryEn || step.summaryPt) && (
+                    <p className="mt-1 text-[var(--muted)]">
+                      {isPt ? step.summaryPt : step.summaryEn}
+                    </p>
+                  )}
+                  {pending && (
+                    <p className="mt-1 text-[var(--warning)]">
+                      {isPt ? "Pendente: " : "Pending: "}
+                      {pending}
+                    </p>
+                  )}
+                  {role === "SPECIALIST" && step.status !== "COMPLETED" && (
+                    <form
+                      className="mt-2 grid gap-2"
+                      onSubmit={async (event) => {
+                        event.preventDefault();
+                        const form = new FormData(event.currentTarget);
+                        await fetch(`/api/package-bookings/${booking.id}/steps/${step.id}`, {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            summaryPt: form.get("summaryPt"),
+                            summaryEn: form.get("summaryEn"),
+                            pendingPt: form.get("pendingPt"),
+                            pendingEn: form.get("pendingEn"),
+                          }),
+                        });
+                        const res = await fetch("/api/package-bookings");
+                        const data = await res.json();
+                        setBookings(data.bookings ?? []);
+                      }}
+                    >
+                      <label className="text-sm font-semibold">
+                        {isPt ? "Resumo em inglês" : "Summary in English"}
+                        <input name="summaryEn" className="gt-input mt-1" />
+                      </label>
+                      <label className="text-sm font-semibold">
+                        {isPt ? "Resumo em português" : "Summary in Portuguese"}
+                        <input name="summaryPt" className="gt-input mt-1" />
+                      </label>
+                      <label className="text-sm font-semibold">
+                        {isPt ? "Pendência em inglês" : "Pending item in English"}
+                        <input name="pendingEn" className="gt-input mt-1" />
+                      </label>
+                      <label className="text-sm font-semibold">
+                        {isPt ? "Pendência em português" : "Pending item in Portuguese"}
+                        <input name="pendingPt" className="gt-input mt-1" />
+                      </label>
+                      <button className="gt-btn gt-btn-primary">
+                        {isPt ? "Concluir etapa" : "Complete step"}
+                      </button>
+                    </form>
+                  )}
+                </li>
+              );
+            })}
           </ol>
           {(role === "SPECIALIST" || role === "ADMIN") &&
             booking.status !== "COMPLETED" &&
@@ -138,7 +165,7 @@ export function PackageBookingsPanel({ role }: { role: string }) {
             booking.steps.every((step) => step.status === "COMPLETED") && (
               <button
                 type="button"
-                className="mt-3 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white"
+                className="gt-btn gt-btn-primary mt-3"
                 onClick={async () => {
                   await fetch(`/api/package-bookings/${booking.id}`, {
                     method: "PATCH",

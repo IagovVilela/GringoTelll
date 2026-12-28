@@ -349,12 +349,12 @@ const CATEGORY_STYLES: Record<
   AuditCategoryFilter,
   { bg: string; text: string; symbol: string }
 > = {
-  payouts: { bg: "bg-emerald-50", text: "text-emerald-700", symbol: "R$" },
+  payouts: { bg: "bg-[var(--brand-soft)]", text: "text-[var(--brand-dark)]", symbol: "R$" },
   bookings: { bg: "bg-sky-50", text: "text-sky-700", symbol: "B" },
   specialists: { bg: "bg-violet-50", text: "text-violet-700", symbol: "E" },
   services: { bg: "bg-amber-50", text: "text-amber-700", symbol: "S" },
   playbooks: { bg: "bg-rose-50", text: "text-rose-700", symbol: "G" },
-  users: { bg: "bg-slate-100", text: "text-slate-700", symbol: "U" },
+  users: { bg: "bg-[var(--background)]", text: "text-[var(--ink)]", symbol: "U" },
 };
 
 export function getAuditCategoryStyle(category: AuditCategoryFilter) {

@@ -3,14 +3,10 @@ import type { BookingStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
-import {
-  captureAuthorizedPayment,
-  cancelAuthorizedPayment,
-  refundPayment,
-} from "@/lib/payments";
+import { captureAuthorizedPayment } from "@/lib/payments";
 import { trackEvent } from "@/lib/analytics";
 import { logAudit } from "@/lib/admin";
-import { requireReason } from "@/lib/refunds";
+import { requireReason, settleCancellationPayment } from "@/lib/refunds";
 import { ensureBookingPayout } from "@/lib/payouts";
 import {
   sendBookingConfirmationEmail,
@@ -93,18 +89,15 @@ export async function PATCH(
   if (action === "reject") {
     if (!isSpecialist && !isAdmin) return jsonError("Unauthorized", 401);
     if (booking.status !== "PENDING") return jsonError("Booking is not pending");
-    if (!booking.isDemo && booking.stripePaymentIntentId) {
-      if (booking.paymentStatus === "PAID") {
-        await refundPayment(booking.stripePaymentIntentId);
-      } else {
-        await cancelAuthorizedPayment(booking.stripePaymentIntentId);
-      }
-    }
+    const settled = await settleCancellationPayment({
+      ...booking,
+      actor: "specialist",
+    });
     const updated = await prisma.booking.update({
       where: { id },
       data: {
         status: "CANCELLED",
-        paymentStatus: booking.paymentStatus === "PAID" ? "REFUNDED" : "FAILED",
+        paymentStatus: settled.paymentStatus,
       },
     });
     await logAudit(user.id, "REJECT_BOOKING", "Booking", id, {
@@ -228,22 +221,19 @@ export async function PATCH(
     return jsonError(`Cannot transition from ${booking.status} to ${status}`);
   }
 
-  if (status === "CANCELLED" && !booking.isDemo && booking.stripePaymentIntentId) {
-    if (booking.paymentStatus === "PAID") {
-      await refundPayment(booking.stripePaymentIntentId);
-    } else if (booking.paymentStatus === "AUTHORIZED") {
-      await cancelAuthorizedPayment(booking.stripePaymentIntentId);
-    }
-  }
+  const settled =
+    status === "CANCELLED"
+      ? await settleCancellationPayment({
+          ...booking,
+          actor: isAdmin ? "admin" : "specialist",
+        })
+      : null;
 
   const updated = await prisma.booking.update({
     where: { id },
     data: {
       status,
-      ...(status === "CANCELLED" &&
-      (booking.paymentStatus === "PAID" || booking.paymentStatus === "AUTHORIZED")
-        ? { paymentStatus: "REFUNDED" as const }
-        : {}),
+      ...(settled ? { paymentStatus: settled.paymentStatus } : {}),
     },
   });
 

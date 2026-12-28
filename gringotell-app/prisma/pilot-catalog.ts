@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { reconcileSpecialistVerification } from "./demo-verification";
-import { ensureUnpublishedCancellationProposal } from "../src/lib/policy";
+import { ensurePublishedCancellationPolicy } from "../src/lib/policy";
 
 const prisma = new PrismaClient();
 
@@ -553,7 +553,7 @@ async function main() {
     }
   }
 
-  await ensureUnpublishedCancellationProposal();
+  await ensurePublishedCancellationPolicy();
   await reconcileSpecialistVerification(prisma);
 
   await prisma.cancellationPolicy.upsert({

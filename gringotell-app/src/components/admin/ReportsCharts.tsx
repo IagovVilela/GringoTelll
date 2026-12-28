@@ -56,7 +56,7 @@ function formatBRL(cents: number) {
 
 function EmptyChart({ message }: { message: string }) {
   return (
-    <div className="flex h-64 items-center justify-center text-sm text-slate-500">
+    <div className="flex h-64 items-center justify-center text-sm text-[var(--muted)]">
       {message}
     </div>
   );

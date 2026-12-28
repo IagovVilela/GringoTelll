@@ -32,7 +32,7 @@ export function ReviewForm({ bookingId }: { bookingId: string }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3 rounded-lg border border-slate-200 p-4">
+    <form onSubmit={handleSubmit} className="space-y-3 rounded-lg border border-[var(--line)] p-4">
       <p className="text-sm font-medium">{s.leaveReview}</p>
       <div className="flex gap-1">
         {[1, 2, 3, 4, 5].map((n) => (
@@ -40,7 +40,7 @@ export function ReviewForm({ bookingId }: { bookingId: string }) {
             key={n}
             type="button"
             onClick={() => setRating(n)}
-            className={`text-2xl ${n <= rating ? "text-amber-400" : "text-slate-300"}`}
+            className={`text-2xl ${n <= rating ? "text-amber-400" : "text-[var(--muted)]"}`}
           >
             ★
           </button>
@@ -50,12 +50,12 @@ export function ReviewForm({ bookingId }: { bookingId: string }) {
         name="comment"
         rows={2}
         placeholder={s.howWas}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+        className="w-full rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
       />
       <button
         type="submit"
         disabled={loading}
-        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-700 disabled:opacity-50"
+        className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm text-white hover:bg-[var(--brand-dark)] disabled:opacity-50"
       >
         {s.submitReview}
       </button>

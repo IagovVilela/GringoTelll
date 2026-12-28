@@ -2,21 +2,49 @@ import { prisma } from "@/lib/prisma";
 
 export const DRAFT_POLICY_VERSION = "draft-unspecified";
 export const PROPOSAL_POLICY_VERSION = "proposal-unapproved-2026-12";
+export const PUBLISHED_POLICY_VERSION = "rio-pilot-2026-12-28";
+
+const PUBLISHED_POLICY = {
+  version: PUBLISHED_POLICY_VERSION,
+  titleEn: "Cancellation and refunds",
+  titlePt: "Cancelamento e reembolso",
+  bodyEn:
+    "Full refund until 24 hours before the appointment. After that, 50% refund. Full refund if the specialist cancels or does not attend. No refund if the client does not attend. One free reschedule until 24 hours before. Unused package meetings are refunded proportionally. The Brazilian CDC article 49 withdrawal right is preserved: full refund within 7 days of payment if the service has not started.",
+  bodyPt:
+    "Reembolso integral até 24 horas antes do atendimento. Depois disso, reembolso de 50%. Reembolso integral se o especialista cancelar ou faltar. Sem reembolso se o cliente faltar. Uma remarcação gratuita até 24 horas antes. Encontros não realizados do pacote são reembolsados proporcionalmente. O direito de arrependimento do art. 49 do CDC é preservado: reembolso integral em até 7 dias do pagamento se o serviço ainda não começou.",
+  isPublished: true,
+  fullRefundHours: 24,
+  partialRefundPct: 50,
+  specialistCancelFullRefund: true,
+  clientNoShowRefundPct: 0,
+  freeRescheduleHours: 24,
+  packageUnusedProportional: true,
+  cdcWithdrawalDays: 7,
+} as const;
+
+export async function ensurePublishedCancellationPolicy() {
+  await prisma.cancellationPolicy.updateMany({
+    where: { isPublished: true, version: { not: PUBLISHED_POLICY_VERSION } },
+    data: { isPublished: false },
+  });
+
+  return prisma.cancellationPolicy.upsert({
+    where: { version: PUBLISHED_POLICY_VERSION },
+    update: { ...PUBLISHED_POLICY },
+    create: { ...PUBLISHED_POLICY },
+  });
+}
 
 export async function ensureUnpublishedCancellationProposal() {
   return prisma.cancellationPolicy.upsert({
     where: { version: PROPOSAL_POLICY_VERSION },
-    update: {
-      isPublished: false,
-    },
+    update: {},
     create: {
       version: PROPOSAL_POLICY_VERSION,
       titleEn: "Unpublished cancellation proposal",
       titlePt: "Proposta de cancelamento não publicada",
-      bodyEn:
-        "Draft only, pending owner approval: full refund until 24 hours before, 50% after that, full refund if the specialist cancels or does not attend, no refund if the client does not attend, one free reschedule until 24 hours before, unused package meetings refunded proportionally, and the Brazilian CDC article 49 withdrawal right preserved.",
-      bodyPt:
-        "Somente rascunho, pendente de aprovação: reembolso integral até 24 horas antes, 50% depois disso, reembolso integral se o especialista cancelar ou faltar, sem reembolso se o cliente faltar, uma remarcação gratuita até 24 horas antes, encontros não realizados do pacote reembolsados proporcionalmente, e o direito de arrependimento do art. 49 do CDC preservado.",
+      bodyEn: PUBLISHED_POLICY.bodyEn,
+      bodyPt: PUBLISHED_POLICY.bodyPt,
       isPublished: false,
       fullRefundHours: 24,
       partialRefundPct: 50,
@@ -58,7 +86,7 @@ export function publicCancellationPolicy(policy: {
 }
 
 export async function getActiveCancellationPolicy() {
-  await ensureUnpublishedCancellationProposal();
+  await ensurePublishedCancellationPolicy();
 
   const published = await prisma.cancellationPolicy.findFirst({
     where: { isPublished: true },

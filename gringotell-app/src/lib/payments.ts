@@ -86,9 +86,12 @@ export async function cancelAuthorizedPayment(paymentIntentId: string) {
   await stripe.paymentIntents.cancel(paymentIntentId);
 }
 
-export async function refundPayment(paymentIntentId: string) {
+export async function refundPayment(paymentIntentId: string, amountCents?: number) {
   if (!stripe) throw new Error("Stripe is not configured");
-  await stripe.refunds.create({ payment_intent: paymentIntentId });
+  await stripe.refunds.create({
+    payment_intent: paymentIntentId,
+    ...(amountCents && amountCents > 0 ? { amount: amountCents } : {}),
+  });
 }
 
 export function feeBreakdown(totalCents: number) {

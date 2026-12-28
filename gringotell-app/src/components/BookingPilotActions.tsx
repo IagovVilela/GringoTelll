@@ -56,25 +56,23 @@ export function BookingPilotActions({
   }
 
   return (
-    <div className="mt-3 flex flex-wrap gap-2">
+    <div className="mt-3 flex flex-wrap items-center gap-2">
       {isDemo && (
-        <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-900">
-          {isPt ? "Demo — não é venda real" : "Demo — not a real sale"}
-        </span>
+        <span className="gt-demo-tag">{isPt ? "Demo, não é venda real" : "Demo, not a real sale"}</span>
       )}
       {(role === "SPECIALIST" || role === "ADMIN") && status === "PENDING" && !specialistAcceptedAt && (
         <>
           <button
             type="button"
             onClick={() => void run("accept")}
-            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white"
+            className="rounded-lg bg-[var(--brand)] inline-flex min-h-11 items-center px-4 text-sm font-semibold font-medium text-white"
           >
             {isPt ? "Aceitar" : "Accept"}
           </button>
           <button
             type="button"
             onClick={() => void run("reject")}
-            className="rounded-lg border border-red-200 px-3 py-1.5 text-xs text-red-600"
+            className="rounded-lg border border-red-200 inline-flex min-h-11 items-center px-4 text-sm font-semibold text-red-600"
           >
             {isPt ? "Recusar" : "Reject"}
           </button>
@@ -83,14 +81,13 @@ export function BookingPilotActions({
       {role === "FOREIGNER" && status === "HOLDING" && (
         <a
           href={`/${kind === "package" ? "checkout/package" : "checkout/booking"}/${bookingId}`}
-          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white"
+          className="rounded-lg bg-[var(--brand)] inline-flex min-h-11 items-center px-4 text-sm font-semibold font-medium text-white"
         >
           {isPt ? "Continuar checkout" : "Continue checkout"}
         </a>
       )}
       {role === "FOREIGNER" &&
-        status !== "CANCELLED" &&
-        status !== "HOLDING" &&
+        (status === "PENDING" || status === "CONFIRMED" || status === "IN_PROGRESS") &&
         !cancellationRequested && (
         <button
           type="button"
@@ -99,14 +96,14 @@ export function BookingPilotActions({
             if (!reason || reason.trim().length < 3) return;
             void run("cancel-request", { reason: reason.trim() });
           }}
-          className="rounded-lg border px-3 py-1.5 text-xs"
+          className="rounded-lg border inline-flex min-h-11 items-center px-4 text-sm font-semibold"
         >
           {isPt ? "Solicitar cancelamento" : "Request cancellation"}
         </button>
       )}
       {(role === "FOREIGNER" || role === "SPECIALIST") &&
         disputeStatus !== "OPEN" &&
-        status !== "CANCELLED" && (
+        (status === "CONFIRMED" || status === "IN_PROGRESS" || status === "COMPLETED") && (
           <button
             type="button"
             onClick={() => {
@@ -114,7 +111,7 @@ export function BookingPilotActions({
               if (!reason || reason.trim().length < 3) return;
               void run("dispute", { reason: reason.trim() });
             }}
-            className="rounded-lg border border-amber-200 px-3 py-1.5 text-xs text-amber-800"
+            className="rounded-lg border border-amber-200 inline-flex min-h-11 items-center px-4 text-sm font-semibold text-amber-800"
           >
             {isPt ? "Abrir disputa" : "Open dispute"}
           </button>
@@ -123,17 +120,21 @@ export function BookingPilotActions({
         <button
           type="button"
           onClick={() => void run("confirm-completion")}
-          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs text-white"
+          className="rounded-lg bg-[var(--ink)] inline-flex min-h-11 items-center px-4 text-sm font-semibold text-white"
         >
           {isPt ? "Confirmar conclusão" : "Confirm completion"}
         </button>
       )}
       {cancellationRequested && (
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-[var(--muted)]">
           {isPt ? "Cancelamento solicitado" : "Cancellation requested"}
         </span>
       )}
-      {error && <p className="w-full text-xs text-red-600">{error}</p>}
+      {error && (
+        <p className="w-full text-sm text-[var(--danger)]" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

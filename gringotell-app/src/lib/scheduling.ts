@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { APP_CONFIG } from "@/lib/config";
+import { holidayOn } from "@/lib/holidays";
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -9,7 +10,7 @@ const SLOT_STEP_MIN = 30;
 
 type Interval = { start: Date; end: Date };
 
-function zonedParts(date: Date) {
+export function zonedParts(date: Date) {
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone: PILOT_TIMEZONE,
     year: "numeric",
@@ -206,6 +207,7 @@ function listSlotsFromBusy(input: {
   for (let offset = 0; offset < days; offset += 1) {
     const day = new Date(input.from.getTime() + offset * 24 * 60 * 60_000);
     const parts = zonedParts(day);
+    if (holidayOn(parts.month, parts.day)) continue;
     const dayRules = input.rules.filter((rule) => rule.weekday === parts.weekday);
     for (const rule of dayRules) {
       for (

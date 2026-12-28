@@ -3,115 +3,80 @@ import { getCurrentUser } from "@/lib/auth";
 import { getLocale } from "@/lib/locale";
 import { APP_CONFIG } from "@/lib/config";
 import { t } from "@/lib/i18n";
-import { LogoutButton } from "./LogoutButton";
 import { LocaleSwitcher } from "./LocaleSwitcher";
+import { AccountMenu } from "./AccountMenu";
+import { HeaderNav } from "./HeaderNav";
+import { MobileMenu } from "./MobileMenu";
+import { LogoGringoTell } from "./brand/LogoGringoTell";
+
+function accountLinks(
+  role: string,
+  labels: { bookings: string; admin: string; dashboard: string },
+) {
+  const bookings = { href: "/bookings", label: labels.bookings };
+  if (role === "ADMIN") return [{ href: "/admin", label: labels.admin }, bookings];
+  if (role === "SPECIALIST") return [{ href: "/specialist", label: labels.dashboard }, bookings];
+  return [bookings];
+}
 
 export async function Header() {
   const user = await getCurrentUser();
   const locale = await getLocale();
   const strings = t(locale);
+  const isPt = locale === "pt";
+
+  const links = [
+    { href: "/services", label: strings.nav.services },
+    { href: "/packages", label: strings.nav.packages },
+    { href: "/specialists", label: isPt ? "Especialistas" : "Specialists" },
+    { href: "/playbooks", label: strings.nav.guides },
+    { href: "/arrival", label: strings.nav.arrival },
+  ];
+  const account = user ? accountLinks(user.role, strings.nav) : [];
+  const canBook = !user || user.role === "FOREIGNER";
+  const cta = { href: "/services", label: isPt ? "Ver horários" : "See times" };
 
   return (
-    <header className="border-b border-emerald-100 bg-white/90 backdrop-blur sticky top-0 z-50">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-        <Link href="/" className="flex items-center gap-2">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-sm font-bold text-white">
-            GT
-          </span>
-          <div>
-            <p className="font-semibold text-slate-900">{APP_CONFIG.name}</p>
-            <p className="text-xs text-slate-500">
-              {locale === "pt" ? APP_CONFIG.taglinePt : APP_CONFIG.tagline}
-            </p>
-          </div>
-        </Link>
+    <header className="gt-header">
+      <div className="gt-container">
+        <div className="gt-pill">
+          <Link href="/" className="flex min-h-11 items-center gap-2.5 no-underline">
+            <LogoGringoTell state="hover" />
+            <span className="text-lg font-bold tracking-tight">{APP_CONFIG.name}</span>
+          </Link>
 
-        <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
-          <Link href="/arrival" className="hover:text-emerald-700">
-            {strings.nav.arrival}
-          </Link>
-          <Link href="/playbooks" className="hover:text-emerald-700">
-            {strings.nav.guides}
-          </Link>
-          <Link href="/services" className="hover:text-emerald-700">
-            {strings.nav.services}
-          </Link>
-          <Link href="/packages" className="hover:text-emerald-700">
-            {strings.nav.packages}
-          </Link>
-          {user && (
-            <Link href="/bookings" className="hover:text-emerald-700">
-              {strings.nav.bookings}
-            </Link>
-          )}
-          {user?.role === "SPECIALIST" && (
-            <Link href="/specialist" className="hover:text-emerald-700">
-              {strings.nav.dashboard}
-            </Link>
-          )}
-          {user?.role === "ADMIN" && (
-            <Link href="/admin" className="hover:text-emerald-700">
-              {strings.nav.admin}
-            </Link>
-          )}
-        </nav>
+          <HeaderNav links={links} label={isPt ? "Principal" : "Main"} />
 
-        <div className="flex items-center gap-3">
-          <LocaleSwitcher current={locale} />
-          {user ? (
-            <>
-              <span className="hidden text-sm text-slate-600 sm:inline">
-                {user.name}
+          <div className="flex items-center gap-1">
+            <span className="hidden sm:inline-flex">
+              <LocaleSwitcher current={locale} />
+            </span>
+            {user ? (
+              <span className="hidden sm:block">
+                <AccountMenu name={user.name} links={account} />
               </span>
-              <LogoutButton />
-            </>
-          ) : (
-            <>
-              <Link
-                href="/login"
-                className="text-sm font-medium text-slate-600 hover:text-emerald-700"
-              >
-                {strings.nav.login}
+            ) : (
+              <span className="hidden sm:block">
+                <Link href="/login" className="gt-nav-link">
+                  {strings.nav.login}
+                </Link>
+              </span>
+            )}
+            {canBook && (
+              <Link href={cta.href} className="gt-btn gt-btn-primary whitespace-nowrap">
+                {cta.label}
               </Link>
-              <Link
-                href="/register"
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-              >
-                {strings.nav.signup}
-              </Link>
-            </>
-          )}
+            )}
+            <MobileMenu
+              links={links}
+              account={account}
+              userName={user?.name}
+              loginLabel={strings.nav.login}
+              signupLabel={strings.nav.signup}
+            />
+          </div>
         </div>
       </div>
-      <nav className="flex flex-wrap gap-3 border-t border-emerald-50 px-4 py-2 text-sm font-medium text-slate-600 md:hidden">
-        <Link href="/arrival" className="hover:text-emerald-700">
-          {strings.nav.arrival}
-        </Link>
-        <Link href="/playbooks" className="hover:text-emerald-700">
-          {strings.nav.guides}
-        </Link>
-        <Link href="/services" className="hover:text-emerald-700">
-          {strings.nav.services}
-        </Link>
-        <Link href="/packages" className="hover:text-emerald-700">
-          {strings.nav.packages}
-        </Link>
-        {user && (
-          <Link href="/bookings" className="hover:text-emerald-700">
-            {strings.nav.bookings}
-          </Link>
-        )}
-        {user?.role === "SPECIALIST" && (
-          <Link href="/specialist" className="hover:text-emerald-700">
-            {strings.nav.dashboard}
-          </Link>
-        )}
-        {user?.role === "ADMIN" && (
-          <Link href="/admin" className="hover:text-emerald-700">
-            {strings.nav.admin}
-          </Link>
-        )}
-      </nav>
     </header>
   );
 }

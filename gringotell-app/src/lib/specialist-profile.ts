@@ -11,6 +11,7 @@ export const bookableSpecialistSelect = {
   bio: true,
   languages: true,
   neighborhoods: true,
+  photoUrl: true,
   ratingAvg: true,
   ratingCount: true,
   user: { select: { name: true } },

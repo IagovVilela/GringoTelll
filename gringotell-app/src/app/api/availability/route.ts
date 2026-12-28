@@ -2,10 +2,13 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
+import { holidayOn } from "@/lib/holidays";
 import {
   expireCheckoutHolds,
+  assignPackageMeetings,
   listAvailableSlots,
   listPackageStartSlots,
+  zonedParts,
 } from "@/lib/scheduling";
 
 export async function GET(request: NextRequest) {
@@ -39,26 +42,123 @@ export async function GET(request: NextRequest) {
       include: { steps: { orderBy: { sortOrder: "asc" } } },
     });
     if (!pkg) return jsonError("Package not found", 404);
+    const start = request.nextUrl.searchParams.get("start");
+    if (start) {
+      try {
+        const meetings = await assignPackageMeetings({
+          specialistId,
+          firstStart: new Date(start),
+          steps: pkg.steps.map((step) => ({ id: step.id, durationMin: step.durationMin })),
+          tx: prisma,
+        });
+        return jsonSuccess({
+          meetings: meetings.map((meeting) => {
+            const step = pkg.steps.find((item) => item.id === meeting.packageStepId);
+            return {
+              packageStepId: meeting.packageStepId,
+              scheduledAt: meeting.scheduledAt.toISOString(),
+              durationMin: meeting.durationMin,
+              title: step?.title ?? "",
+              titleEn: step?.titleEn ?? "",
+            };
+          }),
+        });
+      } catch (error) {
+        return jsonError(error instanceof Error ? error.message : "Could not schedule package meetings");
+      }
+    }
     const slots = await listPackageStartSlots({
       specialistId,
       steps: pkg.steps.map((step) => ({ id: step.id, durationMin: step.durationMin })),
       from: new Date(),
     });
+    const durationMin = pkg.steps[0]?.durationMin ?? 60;
+    const from = new Date();
+    const open = new Set(
+      slots.map((slot) => {
+        const parts = zonedParts(slot);
+        return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+      }),
+    );
+    const days = Array.from({ length: 30 }, (_, offset) => {
+      const cursor = new Date(from.getTime() + offset * 24 * 60 * 60_000);
+      const parts = zonedParts(cursor);
+      const key = `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+      const holiday = holidayOn(parts.month, parts.day);
+      const weekend = parts.weekday === 0 || parts.weekday === 6;
+      const daySlots = slots.filter((slot) => {
+        const slotParts = zonedParts(slot);
+        return slotParts.year === parts.year && slotParts.month === parts.month && slotParts.day === parts.day;
+      });
+      return {
+        date: key,
+        weekday: parts.weekday,
+        reason: open.has(key) ? "open" : holiday ? "holiday" : weekend ? "weekend" : "closed",
+        holidayEn: holiday?.en ?? null,
+        holidayPt: holiday?.pt ?? null,
+        slots: daySlots.map((slot) => ({
+          start: slot.toISOString(),
+          end: new Date(slot.getTime() + durationMin * 60_000).toISOString(),
+          durationMin,
+        })),
+      };
+    });
     return jsonSuccess({
       timezone: "America/Sao_Paulo",
+      durationMin,
       slots: slots.map((slot) => slot.toISOString()),
+      days,
     });
   }
 
+  const from = new Date();
   const slots = await listAvailableSlots({
     specialistId,
     durationMin,
-    from: new Date(),
+    from,
+  });
+  const open = new Set(
+    slots.map((slot) => {
+      const parts = zonedParts(slot);
+      return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+    }),
+  );
+  const days = Array.from({ length: 30 }, (_, offset) => {
+    const cursor = new Date(from.getTime() + offset * 24 * 60 * 60_000);
+    const parts = zonedParts(cursor);
+    const key = `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+    const holiday = holidayOn(parts.month, parts.day);
+    const weekend = parts.weekday === 0 || parts.weekday === 6;
+    const daySlots = slots.filter((slot) => {
+      const slotParts = zonedParts(slot);
+      return slotParts.year === parts.year && slotParts.month === parts.month && slotParts.day === parts.day;
+    });
+    const reason = open.has(key)
+      ? "open"
+      : holiday
+        ? "holiday"
+        : weekend
+          ? "weekend"
+          : "closed";
+    return {
+      date: key,
+      weekday: parts.weekday,
+      reason,
+      holidayEn: holiday?.en ?? null,
+      holidayPt: holiday?.pt ?? null,
+      slots: daySlots.map((slot) => ({
+        start: slot.toISOString(),
+        end: new Date(slot.getTime() + durationMin * 60_000).toISOString(),
+        durationMin,
+      })),
+    };
   });
 
   return jsonSuccess({
     timezone: "America/Sao_Paulo",
+    durationMin,
     slots: slots.map((slot) => slot.toISOString()),
+    days,
   });
 }
 

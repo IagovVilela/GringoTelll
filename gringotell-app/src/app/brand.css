@@ -1,0 +1,580 @@
+/* GringoTell's own identity: the balloon and the 30-day route that leaves it. Tokens live in globals.css. */
+
+/* ---------- Logo ---------- */
+
+.gt-logo {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.gt-logo-tail {
+  transform-box: view-box;
+  transform-origin: 22% 82%;
+}
+
+/* One swing of the tail when the pointer or the keyboard arrives. */
+a:hover > .gt-logo.is-hover .gt-logo-tail,
+a:focus-visible > .gt-logo.is-hover .gt-logo-tail {
+  animation: gt-tail 420ms var(--ease);
+}
+
+.gt-logo.is-loading {
+  animation: gt-breathe 1.6s ease-in-out infinite;
+}
+
+.gt-logo.is-success {
+  animation: gt-pop 520ms var(--ease);
+}
+
+@keyframes gt-tail {
+  35% {
+    transform: rotate(9deg);
+  }
+  70% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes gt-breathe {
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+@keyframes gt-pop {
+  45% {
+    transform: scale(1.12);
+  }
+}
+
+/* ---------- Milestones ---------- */
+
+.gt-mark {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 3px solid var(--line-strong);
+  border-radius: 999px;
+  background: white;
+  color: var(--muted);
+  transition:
+    background-color var(--dur-micro) ease-out,
+    border-color var(--dur-micro) ease-out;
+}
+
+.gt-mark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.gt-mark.is-current {
+  border-color: var(--route);
+  box-shadow: 0 0 0 4px var(--route-soft);
+}
+
+.gt-mark.is-current::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--route);
+}
+
+.gt-mark.is-current svg {
+  display: none;
+}
+
+.gt-mark.is-done {
+  border-color: var(--route-strong);
+  background: var(--route-strong);
+  color: white;
+}
+
+.gt-mark.is-blocked {
+  border-style: dashed;
+}
+
+.gt-mark-check {
+  stroke-dasharray: 1;
+  animation: gt-draw 240ms ease-out;
+}
+
+.gt-route {
+  display: grid;
+}
+
+.gt-route li {
+  position: relative;
+  min-width: 0;
+}
+
+.gt-route-name {
+  display: block;
+  font-weight: 650;
+}
+
+.gt-route-state {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.gt-route li::before {
+  content: "";
+  position: absolute;
+  background: var(--line-strong);
+  opacity: 0.5;
+}
+
+.gt-route li.is-done::before {
+  background: linear-gradient(var(--route-angle), var(--route-start), var(--route-strong));
+  opacity: 1;
+}
+
+.gt-route li:last-child::before {
+  display: none;
+}
+
+.gt-route.is-horizontal {
+  --route-angle: 90deg;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.gt-route.is-horizontal li {
+  padding-right: 8px;
+}
+
+.gt-route.is-horizontal li::before {
+  top: 11px;
+  right: 0;
+  left: 24px;
+  height: 3px;
+}
+
+.gt-route.is-horizontal .gt-route-name {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  .gt-route.is-horizontal .gt-route-name {
+    font-size: 1rem;
+  }
+}
+
+.gt-route.is-vertical {
+  --route-angle: 180deg;
+}
+
+.gt-route.is-vertical li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 14px;
+  padding-bottom: 20px;
+}
+
+.gt-route.is-vertical li::before {
+  top: 24px;
+  bottom: 0;
+  left: 10.5px;
+  width: 3px;
+}
+
+.gt-route.is-vertical .gt-route-state {
+  grid-column: 2;
+}
+
+/* The arrival list and the guide checklist: the route is the product, so each stop holds its own content. */
+.gt-stops > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 16px;
+  padding-bottom: 14px;
+}
+
+.gt-stops > li::before {
+  content: "";
+  position: absolute;
+  top: 34px;
+  bottom: -10px;
+  left: 10.5px;
+  width: 3px;
+  background: var(--line-strong);
+  opacity: 0.5;
+}
+
+.gt-stops > li.is-done::before {
+  background: linear-gradient(var(--route-start), var(--route-strong));
+  opacity: 1;
+}
+
+.gt-stops > li:last-child::before {
+  display: none;
+}
+
+.gt-stops > li > .gt-mark {
+  margin-top: 10px;
+}
+
+.gt-stop-check {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gt-stop-check input {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  accent-color: var(--brand);
+}
+
+/* ---------- Waiting ---------- */
+
+.gt-loading {
+  display: flex;
+  min-height: 132px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.gt-loading > * {
+  animation: gt-appear var(--dur-micro) ease-out;
+}
+
+.gt-loading > .gt-logo {
+  animation: gt-breathe 1.6s ease-in-out infinite;
+}
+
+.gt-loading.is-compact {
+  min-height: 44px;
+  flex-flow: row wrap;
+  gap: 10px;
+  font-size: 0.875rem;
+}
+
+.gt-dots {
+  display: inline-flex;
+  gap: 7px;
+}
+
+.gt-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--route);
+  animation: gt-dot 1.2s ease-in-out infinite;
+}
+
+.gt-dots span:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.gt-dots span:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+@keyframes gt-dot {
+  0%,
+  70%,
+  100% {
+    opacity: 0.35;
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes gt-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- Change of environment ---------- */
+
+.gt-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  background: rgba(241, 245, 243, 0.86);
+  pointer-events: none;
+  animation: gt-appear 200ms ease-out;
+}
+
+.gt-veil-art {
+  position: relative;
+  display: grid;
+  width: 200px;
+  height: 200px;
+  place-items: center;
+}
+
+.gt-veil-art > svg:first-child {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+
+.gt-veil-base,
+.gt-veil-line {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 4;
+}
+
+.gt-veil-line {
+  stroke: var(--route);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: gt-draw 1.8s ease-in-out infinite;
+}
+
+/* ---------- Confirmation ---------- */
+
+.gt-success h1:focus {
+  outline: none;
+}
+
+.gt-success h1:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 6px;
+  border-radius: 6px;
+}
+
+.gt-success-art {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gt-success-art > svg:last-child {
+  width: 220px;
+  height: 56px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gt-success-line {
+  stroke: var(--route);
+  stroke-width: 4;
+  stroke-dasharray: 1;
+}
+
+.gt-success-end {
+  fill: var(--success);
+}
+
+.gt-success-check {
+  stroke: white;
+  stroke-width: 3;
+  stroke-dasharray: 1;
+}
+
+/* 1.2s in total, then the final drawing stays. */
+.gt-success.is-fresh .gt-success-line {
+  animation: gt-draw 640ms ease-out 120ms backwards;
+}
+
+.gt-success.is-fresh .gt-success-end {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gt-arrive 260ms ease-out 680ms backwards;
+}
+
+.gt-success.is-fresh .gt-success-check {
+  animation: gt-draw 300ms ease-out 900ms backwards;
+}
+
+@keyframes gt-arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+/* ---------- The logo and its route, at the end of the home ---------- */
+
+.gt-logo-journey {
+  display: block;
+  width: 100%;
+  max-width: 440px;
+  height: auto;
+  margin: 48px auto 0;
+  overflow: visible;
+}
+
+.gt-logo-journey text {
+  fill: var(--night-text);
+  font-size: 30px;
+  font-weight: 650;
+}
+
+.gt-lj-orbit,
+.gt-lj-route,
+.gt-lj-outline {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.gt-lj-orbit {
+  stroke: var(--night-line);
+  stroke-width: 3;
+  stroke-dasharray: 2 11;
+}
+
+.gt-lj-route {
+  stroke: var(--route);
+  stroke-width: 5;
+  stroke-dasharray: 1;
+}
+
+.gt-lj-outline {
+  stroke: var(--route);
+  stroke-width: 4;
+  stroke-dasharray: 1;
+}
+
+.gt-lj-ring {
+  fill: var(--night);
+  stroke: var(--route);
+  stroke-width: 5;
+}
+
+.gt-lj-dot {
+  fill: var(--route);
+}
+
+@media (min-width: 1000px) {
+  .gt-logo-journey {
+    position: absolute;
+    top: 64px;
+    right: max(16px, calc((100% - 1160px) / 2));
+    width: clamp(400px, 42vw, 580px);
+    max-width: none;
+    margin: 0;
+  }
+
+  .gt-logo-journey text {
+    font-size: 23px;
+  }
+}
+
+/* Balloon 0-0.9s, route 0.9-2.4s, each stop lights as the line reaches it. Then it stays still. */
+.gt-logo-journey[data-play] .gt-lj-outline {
+  animation: gt-draw 600ms ease-out backwards;
+}
+
+.gt-logo-journey[data-play] .gt-lj-logo {
+  animation: gt-appear 350ms ease-out 450ms backwards;
+}
+
+.gt-logo-journey[data-play] .gt-logo-g {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gt-arrive 380ms var(--ease) 650ms backwards;
+}
+
+.gt-logo-journey[data-play] .gt-lj-route {
+  animation: gt-draw 1500ms linear 900ms backwards;
+}
+
+.gt-logo-journey[data-play] .gt-lj-stop {
+  animation: gt-appear 260ms ease-out calc(900ms + var(--at) * 1500ms) backwards;
+}
+
+.gt-logo-journey[data-play="wait"] * {
+  animation-play-state: paused !important;
+}
+
+/* ---------- Nothing here, or something failed ---------- */
+
+.gt-interrupted {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: white;
+  padding: 24px;
+}
+
+/* ---------- Reading ---------- */
+
+.gt-reading {
+  position: sticky;
+  top: var(--header-h);
+  z-index: 30;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.gt-reading::before {
+  content: "";
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--route-start), var(--route-strong));
+  transform: scaleX(var(--reading-progress, 0));
+  transform-origin: left;
+}
+
+/* ---------- Specialist and admin areas ---------- */
+
+.gt-ops :is(button, select, input:not([type="checkbox"], [type="radio"], [type="file"])) {
+  min-height: 44px;
+}
+
+/* ---------- Lists of services and people ---------- */
+
+a.gt-scan-row {
+  transition: transform var(--dur-micro) ease-out;
+}
+
+a.gt-scan-row:hover {
+  transform: translateY(-2px);
+}
+
+a.gt-scan-row:hover h2 {
+  color: var(--brand);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gt-logo,
+  .gt-logo-tail,
+  .gt-dots span,
+  .gt-loading > *,
+  .gt-success *,
+  .gt-logo-journey * {
+    animation: none !important;
+  }
+
+  a.gt-scan-row:hover {
+    transform: none;
+  }
+}
+
+@media print {
+  .gt-veil,
+  .gt-reading {
+    display: none;
+  }
+}

@@ -30,12 +30,13 @@ export const CATEGORY_LABELS: Record<string, { en: string; pt: string }> = {
   FOOD: { en: "Food & Dining", pt: "Gastronomia" },
   MOBILITY: { en: "Getting Around", pt: "Mobilidade" },
   WORK: { en: "Work & Rights", pt: "Trabalho" },
+  EDUCATION: { en: "Education", pt: "Educação" },
   LEISURE: { en: "Culture & Leisure", pt: "Cultura e lazer" },
   SAFETY: { en: "Safety", pt: "Segurança" },
 };
 
-export function formatBRL(cents: number): string {
-  return new Intl.NumberFormat("pt-BR", {
+export function formatBRL(cents: number, locale: "en" | "pt" = "pt"): string {
+  return new Intl.NumberFormat(locale === "pt" ? "pt-BR" : "en-US", {
     style: "currency",
     currency: "BRL",
   }).format(cents / 100);

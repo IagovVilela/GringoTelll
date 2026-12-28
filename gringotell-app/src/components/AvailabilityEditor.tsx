@@ -5,8 +5,12 @@ import { useLocale } from "@/components/LocaleProvider";
 
 type Rule = { weekday: number; startMinute: number; endMinute: number };
 
-const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const WEEKDAYS_PT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const WEEKDAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const WEEKDAYS_PT = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+
+function toTime(minutes: number) {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
 
 export function AvailabilityEditor() {
   const { locale } = useLocale();
@@ -44,56 +48,83 @@ export function AvailabilityEditor() {
   }
 
   return (
-    <section className="mt-8 rounded-xl border border-slate-200 bg-white p-6">
-      <h2 className="font-semibold">{isPt ? "Agenda semanal" : "Weekly availability"}</h2>
-      <p className="mt-1 text-sm text-slate-600">
-        {isPt ? "Horários em America/Sao_Paulo." : "Times are in America/Sao_Paulo."}
+    <section className="gt-card mt-8">
+      <h2 className="gt-h3">{isPt ? "Agenda semanal" : "Weekly availability"}</h2>
+      <p className="mt-1 text-sm text-[var(--muted)]">
+        {isPt
+          ? "Ligue ou desligue cada dia e defina o intervalo. Horários em America/Sao_Paulo. O cliente vê só os horários abertos."
+          : "Turn each day on or off and set the hours. Times are in America/Sao_Paulo. Clients only see open hours."}
       </p>
-      <div className="mt-4 space-y-2">
+      <div className="mt-4">
         {(isPt ? WEEKDAYS_PT : WEEKDAYS_EN).map((label, weekday) => {
           const rule = rules.find((item) => item.weekday === weekday);
           return (
-            <label key={label} className="flex items-center gap-3 text-sm">
-              <input type="checkbox" checked={Boolean(rule)} onChange={() => toggle(weekday)} />
-              <span className="w-10">{label}</span>
-              {rule && (
-                <>
-                  <input
-                    type="time"
-                    value={`${String(Math.floor(rule.startMinute / 60)).padStart(2, "0")}:${String(rule.startMinute % 60).padStart(2, "0")}`}
-                    onChange={(event) => {
-                      const [h, m] = event.target.value.split(":").map(Number);
-                      setRules((current) =>
-                        current.map((item) =>
-                          item.weekday === weekday
-                            ? { ...item, startMinute: h * 60 + m }
-                            : item,
-                        ),
-                      );
-                    }}
-                  />
-                  <input
-                    type="time"
-                    value={`${String(Math.floor(rule.endMinute / 60)).padStart(2, "0")}:${String(rule.endMinute % 60).padStart(2, "0")}`}
-                    onChange={(event) => {
-                      const [h, m] = event.target.value.split(":").map(Number);
-                      setRules((current) =>
-                        current.map((item) =>
-                          item.weekday === weekday ? { ...item, endMinute: h * 60 + m } : item,
-                        ),
-                      );
-                    }}
-                  />
-                </>
+            <div key={label} className="gt-week-row">
+              <p className="font-semibold">{label}</p>
+              <button
+                type="button"
+                className={`gt-btn ${rule ? "gt-btn-primary" : "gt-btn-secondary"}`}
+                aria-pressed={Boolean(rule)}
+                onClick={() => toggle(weekday)}
+              >
+                {rule ? (isPt ? "Aberto" : "Open") : isPt ? "Fechado" : "Closed"}
+              </button>
+              {rule ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="block text-sm">
+                    {isPt ? "Início" : "Start"}
+                    <input
+                      type="time"
+                      className="gt-input mt-1"
+                      value={toTime(rule.startMinute)}
+                      onChange={(event) => {
+                        const [h, m] = event.target.value.split(":").map(Number);
+                        setRules((current) =>
+                          current.map((item) =>
+                            item.weekday === weekday ? { ...item, startMinute: h * 60 + m } : item,
+                          ),
+                        );
+                      }}
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    {isPt ? "Fim" : "End"}
+                    <input
+                      type="time"
+                      className="gt-input mt-1"
+                      value={toTime(rule.endMinute)}
+                      onChange={(event) => {
+                        const [h, m] = event.target.value.split(":").map(Number);
+                        setRules((current) =>
+                          current.map((item) =>
+                            item.weekday === weekday ? { ...item, endMinute: h * 60 + m } : item,
+                          ),
+                        );
+                      }}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <p className="text-sm text-[var(--muted)]">{isPt ? "Indisponível" : "Unavailable"}</p>
               )}
-            </label>
+            </div>
           );
         })}
+      </div>
+      <div className="mt-4">
+        <p className="text-sm font-semibold">{isPt ? "Prévia do cliente" : "Client preview"}</p>
+        <p className="mt-1 text-sm text-[var(--muted)]">
+          {rules
+            .slice()
+            .sort((a, b) => a.weekday - b.weekday)
+            .map((rule) => `${(isPt ? WEEKDAYS_PT : WEEKDAYS_EN)[rule.weekday]} ${toTime(rule.startMinute)}–${toTime(rule.endMinute)}`)
+            .join(" · ") || (isPt ? "Nenhum dia aberto" : "No open day")}
+        </p>
       </div>
       <div className="mt-4 flex flex-wrap gap-3">
         <button
           type="button"
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white"
+          className="gt-btn gt-btn-primary"
           onClick={async () => {
             await fetch("/api/availability", {
               method: "PUT",
@@ -105,23 +136,43 @@ export function AvailabilityEditor() {
         >
           {isPt ? "Salvar agenda" : "Save availability"}
         </button>
-        <button
-          type="button"
-          className="rounded-lg border px-4 py-2 text-sm"
-          onClick={async () => {
-            const startsAt = prompt(isPt ? "Início do bloqueio (ISO)" : "Block start (ISO)");
-            const endsAt = prompt(isPt ? "Fim do bloqueio (ISO)" : "Block end (ISO)");
-            if (!startsAt || !endsAt) return;
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            const date = String(form.get("blockDate") ?? "");
+            const start = String(form.get("blockStart") ?? "");
+            const end = String(form.get("blockEnd") ?? "");
+            if (!date || !start || !end) return;
             await fetch("/api/availability", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ startsAt, endsAt, reason: "Blocked" }),
+              body: JSON.stringify({
+                startsAt: `${date}T${start}:00-03:00`,
+                endsAt: `${date}T${end}:00-03:00`,
+                reason: "Blocked",
+              }),
             });
             setMessage(isPt ? "Bloqueio salvo." : "Block saved.");
           }}
         >
-          {isPt ? "Adicionar bloqueio" : "Add block"}
-        </button>
+          <label className="text-sm">
+            {isPt ? "Data" : "Date"}
+            <input name="blockDate" type="date" required className="gt-input mt-1" />
+          </label>
+          <label className="text-sm">
+            {isPt ? "Início" : "Start"}
+            <input name="blockStart" type="time" required className="gt-input mt-1" />
+          </label>
+          <label className="text-sm">
+            {isPt ? "Fim" : "End"}
+            <input name="blockEnd" type="time" required className="gt-input mt-1" />
+          </label>
+          <button type="submit" className="gt-btn gt-btn-secondary">
+            {isPt ? "Bloquear horário" : "Block time"}
+          </button>
+        </form>
       </div>
       {blocks.length > 0 && (
         <ul className="mt-4 space-y-2 text-sm">
@@ -138,7 +189,7 @@ export function AvailabilityEditor() {
               </span>
               <button
                 type="button"
-                className="text-red-600 underline"
+                className="text-[var(--danger)] underline"
                 onClick={async () => {
                   await fetch(`/api/availability?blockId=${block.id}`, { method: "DELETE" });
                   setBlocks((current) => current.filter((item) => item.id !== block.id));
@@ -151,7 +202,7 @@ export function AvailabilityEditor() {
           ))}
         </ul>
       )}
-      {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
+      {message && <p className="mt-3 text-sm text-[var(--brand-dark)]">{message}</p>}
     </section>
   );
 }

@@ -67,7 +67,7 @@ export function BookingStatusActions({
             className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
               status === "CANCELLED"
                 ? "border border-red-200 text-red-600 hover:bg-red-50"
-                : "bg-emerald-600 text-white hover:bg-emerald-700"
+                : "bg-[var(--brand)] text-white hover:bg-[var(--brand-dark)]"
             }`}
           >
             {actionLabels[status]}

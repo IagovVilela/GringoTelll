@@ -1,61 +1,56 @@
 import Link from "next/link";
 import { getLocale } from "@/lib/locale";
+import { getActiveCancellationPolicy } from "@/lib/policy";
+
+export async function generateMetadata() {
+  const locale = await getLocale();
+  return { title: locale === "pt" ? "Termos" : "Terms" };
+}
 
 export default async function TermsPage() {
   const locale = await getLocale();
   const isPt = locale === "pt";
-
-  if (isPt) {
-    return (
-      <div className="mx-auto max-w-3xl px-4 py-12 prose prose-slate">
-        <h1>Termos de Uso</h1>
-        <p className="text-sm text-slate-500">Última atualização: julho de 2026</p>
-        <h2>1. Papel da plataforma</h2>
-        <p>
-          O GringoTell é um marketplace que conecta estrangeiros a especialistas
-          brasileiros independentes. Facilitamos agendamentos e pagamentos, mas
-          não prestamos serviços médicos, jurídicos ou de imigração diretamente.
-        </p>
-        <h2>2. Aviso sobre saúde</h2>
-        <p>
-          Assistentes de saúde facilitam agendamentos e tradução. Não são
-          profissionais médicos licenciados, salvo indicação explícita.
-        </p>
-        <h2>3. Burocracia e imigração</h2>
-        <p>
-          Orientação informativa e acompanhamento não constituem assessoria
-          jurídica. Para vistos e RNM, consulte um advogado licenciado.
-        </p>
-        <p>
-          <Link href="/">← Voltar ao início</Link>
-        </p>
-      </div>
-    );
-  }
+  const policy = await getActiveCancellationPolicy();
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 prose prose-slate">
-      <h1>Terms of Service</h1>
-      <p className="text-sm text-slate-500">Last updated: July 2026</p>
-      <h2>1. Platform role</h2>
-      <p>
-        GringoTell is a marketplace connecting foreigners with independent
-        Brazilian specialists. We facilitate bookings and payments but do not
-        directly provide medical, legal, or immigration services.
+    <div className="gt-container gt-legal py-12">
+      <nav className="gt-legal-index text-sm">
+        <p className="font-semibold">{isPt ? "Nesta página" : "On this page"}</p>
+        <ul className="mt-3 space-y-2">
+          <li><a href="#role">{isPt ? "Papel da plataforma" : "Platform role"}</a></li>
+          <li><a href="#limits">{isPt ? "Limites" : "Limits"}</a></li>
+          <li><a href="#cancel">{isPt ? "Cancelamento" : "Cancellation"}</a></li>
+        </ul>
+      </nav>
+      <article>
+      <h1 className="gt-h1">{isPt ? "Termos de uso" : "Terms of service"}</h1>
+      <p className="mt-2 text-sm text-[var(--muted)]">
+        {isPt ? "Atualizado em 28 de dezembro de 2026" : "Updated 28 December 2026"}
       </p>
-      <h2>2. Health services disclaimer</h2>
-      <p>
-        Health assistants facilitate appointments and translation. They are not
-        licensed medical professionals unless explicitly stated.
+      <section id="role" className="mt-8">
+        <h2 className="gt-h2">{isPt ? "Papel da plataforma" : "Platform role"}</h2>
+        <p className="mt-3 max-w-[68ch]">
+          {isPt
+            ? "O GringoTell conecta estrangeiros a especialistas brasileiros independentes. Facilitamos agendamento e pagamento. Não prestamos serviço médico, jurídico ou de imigração."
+            : "GringoTell connects foreigners with independent Brazilian specialists. We facilitate booking and payment. We do not provide medical, legal, or immigration services."}
+        </p>
+      </section>
+      <section id="limits" className="mt-8">
+        <h2 className="gt-h2">{isPt ? "Limites" : "Limits"}</h2>
+        <p className="mt-3 max-w-[68ch]">
+          {isPt
+            ? "O especialista acompanha e interpreta. Saúde não é diagnóstico. Burocracia não é assessoria jurídica. Moradia não garante imóvel."
+            : "The specialist accompanies and interprets. Health help is not a diagnosis. Bureaucracy help is not legal advice. Housing help does not guarantee a property."}
+        </p>
+      </section>
+      <section id="cancel" className="mt-8">
+        <h2 className="gt-h2">{isPt ? policy.titlePt : policy.titleEn}</h2>
+        <p className="mt-3 max-w-[68ch]">{isPt ? policy.bodyPt : policy.bodyEn}</p>
+      </section>
+      <p className="mt-8">
+        <Link href="/">{isPt ? "Voltar ao início" : "Back to home"}</Link>
       </p>
-      <h2>3. Bureaucracy and immigration</h2>
-      <p>
-        Informational guidance is not legal advice. For visa and RNM matters,
-        consult a licensed attorney.
-      </p>
-      <p>
-        <Link href="/">← Back to home</Link>
-      </p>
+      </article>
     </div>
   );
 }

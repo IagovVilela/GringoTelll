@@ -2,8 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
-import { refundPayment } from "@/lib/payments";
-import { refundBlockReason } from "@/lib/refunds";
+import { refundBlockReason, settleCancellationPayment } from "@/lib/refunds";
 
 export async function POST(request: NextRequest) {
   const admin = await requireAdmin();
@@ -19,12 +18,17 @@ export async function POST(request: NextRequest) {
     if (!packageBooking) return jsonError("Booking not found", 404);
     const blocked = refundBlockReason(packageBooking.paymentStatus);
     if (blocked) return jsonError(blocked, packageBooking.paymentStatus === "REFUNDED" ? 409 : 400);
-    if (!packageBooking.isDemo && packageBooking.stripePaymentIntentId) {
-      await refundPayment(packageBooking.stripePaymentIntentId);
-    }
+    const settledPackage = await settleCancellationPayment({
+      ...packageBooking,
+      actor: "admin",
+    });
     const updatedPackage = await prisma.packageBooking.update({
       where: { id: packageBooking.id },
-      data: { status: "CANCELLED", paymentStatus: "REFUNDED", needsRefundReview: false },
+      data: {
+        status: "CANCELLED",
+        paymentStatus: settledPackage.paymentStatus,
+        needsRefundReview: false,
+      },
     });
     await prisma.payout.updateMany({
       where: { packageBookingId: packageBooking.id, status: { not: "PAID" } },
@@ -41,15 +45,13 @@ export async function POST(request: NextRequest) {
   const blocked = refundBlockReason(booking.paymentStatus);
   if (blocked) return jsonError(blocked, booking.paymentStatus === "REFUNDED" ? 409 : 400);
 
-  if (!booking.isDemo && booking.stripePaymentIntentId) {
-    await refundPayment(booking.stripePaymentIntentId);
-  }
+  const settled = await settleCancellationPayment({ ...booking, actor: "admin" });
 
   const updated = await prisma.booking.update({
     where: { id: booking.id },
     data: {
       status: "CANCELLED",
-      paymentStatus: "REFUNDED",
+      paymentStatus: settled.paymentStatus,
       needsRefundReview: false,
     },
   });

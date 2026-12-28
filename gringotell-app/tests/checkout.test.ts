@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import { canUseCheckout, checkoutIsTest, isStripeTestMode } from "../src/lib/demo";
 import { APP_CONFIG } from "../src/lib/config";
 import { BROWSER_NAVIGATION_EVENTS } from "../src/lib/analytics";
-import { getActiveCancellationPolicy, PROPOSAL_POLICY_VERSION } from "../src/lib/policy";
+import { getActiveCancellationPolicy, PUBLISHED_POLICY_VERSION } from "../src/lib/policy";
+import { quoteRefund } from "../src/lib/refunds";
 import { prisma } from "../src/lib/prisma";
 
 const env = process.env as Record<string, string | undefined>;
@@ -46,8 +47,8 @@ describe("checkout hold and test gating", () => {
   });
 });
 
-describe("unpublished cancellation proposal", () => {
-  it("stores the proposal without publishing it", async (t) => {
+describe("published cancellation policy", () => {
+  it("publishes the approved Rio pilot rules", async (t) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
     } catch {
@@ -55,14 +56,62 @@ describe("unpublished cancellation proposal", () => {
       return;
     }
     const policy = await getActiveCancellationPolicy();
-    assert.equal(policy.isPublished, false);
-    const proposal = await prisma.cancellationPolicy.findUnique({
-      where: { version: PROPOSAL_POLICY_VERSION },
+    assert.equal(policy.isPublished, true);
+    assert.equal(policy.version, PUBLISHED_POLICY_VERSION);
+    assert.equal(policy.fullRefundHours, 24);
+    assert.equal(policy.partialRefundPct, 50);
+    assert.equal(policy.cdcWithdrawalDays, 7);
+  });
+
+  it("quotes full, partial, specialist, and no-show refunds", async (t) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+    } catch {
+      t.skip("database unavailable");
+      return;
+    }
+    const scheduledAt = new Date("2026-12-30T12:00:00.000Z");
+    const paidAt = new Date("2026-12-20T12:00:00.000Z");
+    const full = await quoteRefund({
+      totalCents: 20000,
+      scheduledAt,
+      paidAt,
+      createdAt: paidAt,
+      status: "CONFIRMED",
+      actor: "client",
+      now: new Date("2026-12-28T12:00:00.000Z"),
     });
-    assert.ok(proposal);
-    assert.equal(proposal?.isPublished, false);
-    assert.equal(proposal?.fullRefundHours, 24);
-    assert.equal(proposal?.partialRefundPct, 50);
-    assert.equal(proposal?.cdcWithdrawalDays, 7);
+    const partial = await quoteRefund({
+      totalCents: 20000,
+      scheduledAt,
+      paidAt,
+      createdAt: paidAt,
+      status: "CONFIRMED",
+      actor: "client",
+      now: new Date("2026-12-30T00:00:00.000Z"),
+    });
+    const specialist = await quoteRefund({
+      totalCents: 20000,
+      scheduledAt,
+      paidAt,
+      createdAt: paidAt,
+      status: "CONFIRMED",
+      actor: "specialist",
+      now: new Date("2026-12-30T00:00:00.000Z"),
+    });
+    const noShow = await quoteRefund({
+      totalCents: 20000,
+      scheduledAt,
+      paidAt,
+      createdAt: paidAt,
+      status: "CONFIRMED",
+      actor: "admin",
+      clientNoShow: true,
+      now: new Date("2026-12-30T13:00:00.000Z"),
+    });
+    assert.equal(full.refundPct, 100);
+    assert.equal(partial.refundPct, 50);
+    assert.equal(specialist.refundPct, 100);
+    assert.equal(noShow.refundPct, 0);
   });
 });

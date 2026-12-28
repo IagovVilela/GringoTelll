@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui";
 import { useLocale } from "@/components/LocaleProvider";
-import { formatBRL } from "@/lib/config";
+import { CATEGORY_LABELS, formatBRL } from "@/lib/config";
 
 type Funnel = {
   events: { name: string; _count: number }[];
@@ -42,8 +42,6 @@ export function AdminPilotPanel() {
   const isPt = locale === "pt";
   const [funnel, setFunnel] = useState<Funnel | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
-  const [refundId, setRefundId] = useState("");
-  const [refundMessage, setRefundMessage] = useState("");
   const [specialists, setSpecialists] = useState<Specialist[]>([]);
   const [payouts, setPayouts] = useState<Payout[]>([]);
 
@@ -87,7 +85,7 @@ export function AdminPilotPanel() {
             </p>
           </div>
         )}
-        <ul className="mt-3 text-sm text-slate-600">
+        <ul className="mt-3 text-sm text-[var(--muted)]">
           {funnel?.events.map((event) => (
             <li key={event.name}>
               {event.name}: {event._count}
@@ -95,7 +93,7 @@ export function AdminPilotPanel() {
           ))}
         </ul>
         <h3 className="mt-4 font-medium">{isPt ? "Origem do cliente" : "Client origin"}</h3>
-        <ul className="mt-2 text-sm text-slate-600">
+        <ul className="mt-2 text-sm text-[var(--muted)]">
           {funnel?.sources.map((source) => (
             <li key={source.referredByCode ?? "direct"}>
               {source.referredByCode ?? (isPt ? "direto" : "direct")}: {source._count}
@@ -108,20 +106,20 @@ export function AdminPilotPanel() {
         <h2 className="text-lg font-semibold">{isPt ? "Fila de denúncias" : "Reports queue"}</h2>
         <div className="mt-3 space-y-2">
           {reports.length === 0 && (
-            <p className="text-sm text-slate-500">{isPt ? "Nenhuma denúncia." : "No reports."}</p>
+            <p className="text-sm text-[var(--muted)]">{isPt ? "Nenhuma denúncia." : "No reports."}</p>
           )}
           {reports.map((report) => (
             <div key={report.id} className="rounded-lg border p-3 text-sm">
               <p className="font-medium">
-                {report.reason} · {report.status}
+                {report.reason} · {report.status === "RESOLVED" ? (isPt ? "Resolvida" : "Resolved") : report.status === "OPEN" ? (isPt ? "Aberta" : "Open") : report.status}
               </p>
               <p>{report.description}</p>
-              <p className="text-slate-500">
+              <p className="text-[var(--muted)]">
                 {report.reporter.name} → {report.specialist?.user.name ?? (isPt ? "plataforma" : "platform")}
               </p>
               {report.status === "OPEN" && (
                 <button
-                  className="mt-2 rounded bg-emerald-600 px-3 py-1 text-white"
+                  className="mt-2 rounded bg-[var(--brand)] px-3 py-1 text-white"
                   onClick={async () => {
                     await fetch("/api/admin/reports-queue", {
                       method: "PATCH",
@@ -187,7 +185,19 @@ export function AdminPilotPanel() {
                       );
                     }}
                   >
-                    {approval.category.slug}: {approval.status}
+                    {(isPt ? CATEGORY_LABELS[approval.category.slug]?.pt : CATEGORY_LABELS[approval.category.slug]?.en) ?? approval.category.slug}
+                    {": "}
+                    {approval.status === "APPROVED"
+                      ? isPt
+                        ? "Aprovado"
+                        : "Approved"
+                      : approval.status === "REJECTED"
+                        ? isPt
+                          ? "Rejeitado"
+                          : "Rejected"
+                        : isPt
+                          ? "Pendente"
+                          : "Pending"}
                   </button>
                 ))}
               </div>
@@ -200,19 +210,35 @@ export function AdminPilotPanel() {
         <h2 className="text-lg font-semibold">{isPt ? "Repasses" : "Payouts"}</h2>
         <div className="mt-3 space-y-2">
           {payouts.length === 0 && (
-            <p className="text-sm text-slate-500">{isPt ? "Nenhum repasse." : "No payouts."}</p>
+            <p className="text-sm text-[var(--muted)]">{isPt ? "Nenhum repasse." : "No payouts."}</p>
           )}
           {payouts.map((payout) => (
             <div key={payout.id} className="rounded-lg border p-3 text-sm">
               <p className="font-medium">
-                {payout.specialist.user.name} — {formatBRL(payout.amountCents)}
+                {payout.specialist.user.name} — {formatBRL(payout.amountCents, locale)}
               </p>
-              <p className="text-slate-600">
+              <p className="text-[var(--muted)]">
                 {payout.booking?.service.title ?? payout.packageBooking?.package.title ?? (isPt ? "Manual" : "Manual")}
                 {" · "}
-                {payout.status}
+                {payout.status === "PAID"
+                  ? isPt
+                    ? "Pago"
+                    : "Paid"
+                  : payout.status === "PENDING"
+                    ? isPt
+                      ? "Pendente"
+                      : "Pending"
+                    : payout.status === "PROCESSING"
+                      ? isPt
+                        ? "Em processamento"
+                        : "Processing"
+                      : payout.status === "FAILED"
+                        ? isPt
+                          ? "Falhou"
+                          : "Failed"
+                        : payout.status}
               </p>
-              <p className="text-slate-500">
+              <p className="text-[var(--muted)]">
                 {isPt ? "Disponível em" : "Available on"}:{" "}
                 {payout.eligibleAt
                   ? new Date(payout.eligibleAt).toLocaleString(isPt ? "pt-BR" : "en-US")
@@ -226,36 +252,12 @@ export function AdminPilotPanel() {
       </Card>
 
       <Card>
-        <h2 className="text-lg font-semibold">{isPt ? "Reembolsar reserva" : "Refund booking"}</h2>
-        <div className="mt-3 flex gap-2">
-          <input
-            value={refundId}
-            onChange={(event) => setRefundId(event.target.value)}
-            placeholder={isPt ? "ID da reserva" : "Booking ID"}
-            className="flex-1 rounded-lg border px-3 py-2 text-sm"
-          />
-          <button
-            className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white"
-            onClick={async () => {
-              const res = await fetch("/api/admin/refunds", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ bookingId: refundId }),
-              });
-              const data = await res.json();
-              setRefundMessage(
-                res.ok
-                  ? isPt
-                    ? "Reembolso registrado."
-                    : "Refund recorded."
-                  : data.error ?? (isPt ? "Falha no reembolso." : "Refund failed."),
-              );
-            }}
-          >
-            {isPt ? "Reembolsar" : "Refund"}
-          </button>
-        </div>
-        {refundMessage && <p className="mt-2 text-sm text-slate-600">{refundMessage}</p>}
+        <h2 className="text-lg font-semibold">{isPt ? "Reembolso" : "Refund"}</h2>
+        <p className="mt-2 text-sm text-[var(--muted)]">
+          {isPt
+            ? "Reembolse a partir da reserva na aba Reservas. Não use um ID solto."
+            : "Refund from the booking in the Bookings tab. Do not type a loose ID."}
+        </p>
       </Card>
     </div>
   );
