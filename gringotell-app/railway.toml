@@ -3,7 +3,7 @@ builder = "nixpacks"
 buildCommand = "npm run build:railway"
 
 [deploy]
-startCommand = "npm run start"
+startCommand = "npx tsx prisma/restore-demo-documents.ts --apply && npm run start"
 preDeployCommand = ["npm run railway:release"]
 healthcheckPath = "/"
 healthcheckTimeout = 300
