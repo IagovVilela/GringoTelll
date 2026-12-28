@@ -4,6 +4,8 @@ import { getLocale } from "@/lib/locale";
 import { pickLocale } from "@/lib/i18n";
 import { Card } from "@/components/ui";
 import Link from "next/link";
+import { isFullyVerified, isIdentityVerified, isVideoVerified } from "@/lib/verification";
+import { liveSpecialistRating } from "@/lib/ratings";
 
 export default async function SpecialistPublicPage({
   params,
@@ -16,25 +18,51 @@ export default async function SpecialistPublicPage({
   const profile = await prisma.specialistProfile.findUnique({
     where: { id },
     include: {
-      user: { select: { name: true } },
+      user: { select: { name: true, isDemo: true, isActive: true } },
       categoryApprovals: { include: { category: true } },
-      reviews: { take: 8, orderBy: { createdAt: "desc" } },
-      _count: { select: { bookings: { where: { status: "COMPLETED", isDemo: false } } } },
+      services: { where: { isActive: true, catalogStatus: "ACTIVE" } },
     },
   });
-  if (!profile || profile.verificationStatus !== "APPROVED") notFound();
+  if (!profile || !profile.user.isActive || profile.verificationStatus !== "APPROVED") notFound();
+
+  const rating = await liveSpecialistRating(profile.id);
+  const identityOk = isIdentityVerified(profile);
+  const videoOk = isVideoVerified(profile);
+  const verified = isFullyVerified(profile);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-bold">{profile.user.name}</h1>
       <p className="mt-2 text-slate-600">{profile.bio}</p>
+      {profile.user.isDemo && (
+        <p className="mt-2 text-sm text-amber-800">
+          {isPt ? "Perfil de demonstração." : "Demo profile."}
+        </p>
+      )}
       <Card className="mt-6">
         <h2 className="font-semibold">{isPt ? "Verificação" : "Verification"}</h2>
         <ul className="mt-3 space-y-1 text-sm text-slate-700">
-          <li>{isPt ? "Identidade conferida pelo admin" : "Identity checked by admin"}</li>
+          <li>
+            {identityOk
+              ? isPt
+                ? "Documento de identidade verificado"
+                : "Identity document verified"
+              : isPt
+                ? "Documento de identidade ainda não verificado"
+                : "Identity document not verified yet"}
+          </li>
+          <li>
+            {videoOk
+              ? isPt
+                ? "Vídeo de apresentação verificado"
+                : "Intro video verified"
+              : isPt
+                ? "Vídeo de apresentação ainda não verificado"
+                : "Intro video not verified yet"}
+          </li>
           {profile.verifiedLanguages && <li>{isPt ? "Idiomas conferidos" : "Languages checked"}</li>}
           {profile.verifiedExperience && <li>{isPt ? "Experiência conferida" : "Experience checked"}</li>}
-          {profile.verifiedAt && (
+          {verified && profile.verifiedAt && (
             <li>
               {isPt ? "Data da verificação" : "Verified on"}:{" "}
               {profile.verifiedAt.toLocaleDateString(isPt ? "pt-BR" : "en-US")}
@@ -49,14 +77,24 @@ export default async function SpecialistPublicPage({
             .join(", ") || "—"}
         </p>
         <p className="mt-2 text-sm">
-          {profile.languages} · {profile.neighborhoods} · ★ {profile.ratingAvg.toFixed(1)} (
-          {profile.ratingCount}) · {profile._count.bookings} {isPt ? "concluídos" : "completed"}
+          {profile.languages} · {profile.neighborhoods} · ★ {rating.ratingAvg.toFixed(1)} (
+          {rating.ratingCount}) · {rating.completed} {isPt ? "concluídos" : "completed"}
         </p>
       </Card>
-      {profile.videoIntroUrl && (
+      {videoOk && profile.videoIntroUrl && (
         <video className="mt-6 w-full rounded-lg" src={profile.videoIntroUrl} controls />
       )}
-      <Link href="/report" className="mt-6 inline-block text-sm text-slate-500 underline">
+      <div className="mt-6 space-y-2">
+        {profile.services.map((service) => (
+          <Link key={service.id} href={`/services/${service.id}`} className="block text-sm text-emerald-700 underline">
+            {pickLocale(locale, service.title, service.titleEn)}
+          </Link>
+        ))}
+      </div>
+      <Link
+        href={`/report?specialistId=${profile.id}`}
+        className="mt-6 inline-block text-sm text-slate-500 underline"
+      >
         {isPt ? "Denunciar especialista" : "Report specialist"}
       </Link>
     </div>

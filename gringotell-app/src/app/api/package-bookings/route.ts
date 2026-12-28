@@ -8,7 +8,7 @@ export async function GET() {
 
   const where =
     user.role === "SPECIALIST" && user.specialistProfile
-      ? { specialistId: user.specialistProfile.id }
+      ? { specialistId: user.specialistProfile.id, requestSentAt: { not: null } }
       : user.role === "ADMIN"
         ? {}
         : { clientId: user.id };

@@ -1,6 +1,10 @@
 # GringoTell
 
-Paid Rio pilot: assisted arrival for foreigners. Clients request a slot, the specialist accepts, then Stripe authorizes and captures. Without Stripe, production blocks new bookings. Demo payments run only locally or with `DEMO_MODE=true` and are labeled `isDemo`.
+Paid Rio pilot: assisted arrival for foreigners. Checkout holds the selected time for 30 minutes. The specialist is notified only after payment or card authorization. Pix is charged immediately; card is authorized first and captured when the specialist accepts. Without Stripe, production blocks new bookings. Demo payments run only locally or with `DEMO_MODE=true` and are labeled `isDemo`. Stripe test checkouts are labeled `isTest` and stay out of payouts and real metrics.
+
+Identity documents are stored privately. Set `STORAGE_DIR` to a persistent Railway volume mount, for example `/data`, so files survive deploys. Only the owning specialist and an admin can read a document.
+
+Cancellation percentages stay unpublished until approved.
 
 ```bash
 npx prisma migrate deploy

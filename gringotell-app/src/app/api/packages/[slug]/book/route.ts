@@ -4,11 +4,17 @@ import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { packageBookingSchema } from "@/lib/validations";
 import { calculateFees } from "@/lib/stripe";
-import { canCreateBookings, isDemoMode } from "@/lib/demo";
-import { assertSlotAvailable, withSpecialistLock } from "@/lib/scheduling";
+import { canCreateBookings, canUseCheckout, checkoutIsTest, isDemoMode } from "@/lib/demo";
+import {
+  assignPackageMeetings,
+  expireCheckoutHolds,
+  withSpecialistLock,
+} from "@/lib/scheduling";
 import { getActiveCancellationPolicy } from "@/lib/policy";
 import { trackEvent } from "@/lib/analytics";
 import { PACKAGE_CATEGORY } from "@/lib/catalog";
+import { holdExpiresAt } from "@/lib/checkout";
+import { isSpecialistBookable } from "@/lib/verification";
 
 export async function POST(
   request: NextRequest,
@@ -18,9 +24,11 @@ export async function POST(
   if (!user || user.role !== "FOREIGNER") {
     return jsonError("Only foreigners can book packages", 401);
   }
-  if (!canCreateBookings()) {
+  if (!canCreateBookings() || !canUseCheckout(user)) {
     return jsonError("Payments are not configured", 503);
   }
+
+  await expireCheckoutHolds();
 
   const { slug } = await params;
   const parsed = packageBookingSchema.safeParse(await request.json());
@@ -41,12 +49,7 @@ export async function POST(
       categoryApprovals: { include: { category: true } },
     },
   });
-  if (
-    !specialist ||
-    specialist.verificationStatus !== "APPROVED" ||
-    specialist.operationalStatus !== "ACTIVE" ||
-    specialist.availabilityRules.length === 0
-  ) {
+  if (!specialist || !isSpecialistBookable(specialist)) {
     return jsonError("Specialist not available", 400);
   }
 
@@ -61,19 +64,31 @@ export async function POST(
     return jsonError("Specialist is not approved for this package", 400);
   }
 
-  const durationMin = pkg.steps[0]?.durationMin ?? 120;
   const scheduledAt = new Date(parsed.data.scheduledAt);
   const { platformFeeCents } = calculateFees(pkg.priceCents);
   const policy = await getActiveCancellationPolicy();
   const demo = isDemoMode();
+  const test = checkoutIsTest();
+
+  const duplicate = await prisma.packageBooking.findFirst({
+    where: {
+      clientId: user.id,
+      packageId: pkg.id,
+      scheduledAt,
+      status: { in: ["HOLDING", "PENDING", "CONFIRMED", "IN_PROGRESS"] },
+    },
+  });
+  if (duplicate) {
+    return jsonError("You already have a booking for this time", 409);
+  }
 
   let booking;
   try {
     booking = await withSpecialistLock(specialist.id, async (tx) => {
-      await assertSlotAvailable({
+      const meetings = await assignPackageMeetings({
         specialistId: specialist.id,
-        scheduledAt,
-        durationMin,
+        firstStart: scheduledAt,
+        steps: pkg.steps.map((step) => ({ id: step.id, durationMin: step.durationMin })),
         tx,
       });
       return tx.packageBooking.create({
@@ -85,14 +100,19 @@ export async function POST(
           notes: parsed.data.notes,
           totalCents: pkg.priceCents,
           platformFeeCents,
+          status: "HOLDING",
+          paymentStatus: "PENDING",
           isDemo: demo,
+          isTest: test,
           source: parsed.data.source,
           policyVersion: policy.version,
-          expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
+          holdExpiresAt: holdExpiresAt(),
+          expiresAt: holdExpiresAt(),
           steps: {
-            create: pkg.steps.map((step) => ({
-              packageStepId: step.id,
-              status: "PENDING",
+            create: meetings.map((meeting) => ({
+              packageStepId: meeting.packageStepId,
+              status: "SCHEDULED",
+              scheduledAt: meeting.scheduledAt,
             })),
           },
         },
@@ -112,10 +132,12 @@ export async function POST(
     entityId: booking.id,
     source: parsed.data.source ?? pkg.slug,
     isDemo: demo,
+    isTest: test,
   });
 
   return jsonSuccess({
     booking,
-    message: "Package request sent. The same specialist will follow every step.",
+    checkoutPath: `/checkout/package/${booking.id}`,
+    message: "Time held for 30 minutes. The specialist is notified only after payment or authorization.",
   });
 }

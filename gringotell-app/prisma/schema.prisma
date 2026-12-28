@@ -20,11 +20,19 @@ enum VerificationStatus {
 }
 
 enum BookingStatus {
+  HOLDING
   PENDING
   CONFIRMED
   IN_PROGRESS
   COMPLETED
   CANCELLED
+}
+
+enum PaymentMethod {
+  CARD
+  PIX
+  DEMO_CARD
+  DEMO_PIX
 }
 
 enum PaymentStatus {
@@ -86,6 +94,9 @@ model User {
   isBanned       Boolean   @default(false)
   bannedAt       DateTime?
   banReason      String?
+  isDemo         Boolean   @default(false)
+  isActive       Boolean   @default(true)
+  canCheckoutTest Boolean  @default(false)
   referralCode   String?   @unique
   referredByCode String?
   createdAt      DateTime  @default(now())
@@ -104,6 +115,8 @@ model User {
 
   @@index([role])
   @@index([isBanned])
+  @@index([isDemo])
+  @@index([isActive])
   @@index([referredByCode])
 }
 
@@ -139,6 +152,8 @@ model SpecialistProfile {
   idDocumentPath      String?
   idDocumentUrl       String?
   videoIntroUrl       String?
+  idVerifiedAt        DateTime?
+  videoVerifiedAt     DateTime?
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
 
@@ -244,6 +259,11 @@ model Booking {
   disputeNotes                 String?
   adminNotes                   String?
   isDemo                       Boolean       @default(false)
+  isTest                       Boolean       @default(false)
+  paymentMethod                PaymentMethod?
+  holdExpiresAt                DateTime?
+  requestSentAt                DateTime?
+  receiptRef                   String?
   authorizedAt                 DateTime?
   paidAt                       DateTime?
   expiresAt                    DateTime?
@@ -273,6 +293,9 @@ model Booking {
   @@index([disputeStatus])
   @@index([scheduledAt])
   @@index([isDemo])
+  @@index([isTest])
+  @@index([holdExpiresAt])
+  @@index([requestSentAt])
   @@index([stripePaymentIntentId])
 }
 
@@ -336,6 +359,11 @@ model PackageBooking {
   disputeNotes                String?
   adminNotes                  String?
   isDemo                      Boolean       @default(false)
+  isTest                      Boolean       @default(false)
+  paymentMethod               PaymentMethod?
+  holdExpiresAt               DateTime?
+  requestSentAt               DateTime?
+  receiptRef                  String?
   authorizedAt                DateTime?
   paidAt                      DateTime?
   expiresAt                   DateTime?
@@ -358,6 +386,9 @@ model PackageBooking {
   @@index([specialistId])
   @@index([status])
   @@index([isDemo])
+  @@index([isTest])
+  @@index([holdExpiresAt])
+  @@index([requestSentAt])
 }
 
 model PackageBookingStep {
@@ -529,11 +560,13 @@ model AnalyticsEvent {
   entityId  String?
   metadata  String?
   isDemo    Boolean  @default(false)
+  isTest    Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([name, createdAt])
   @@index([source])
   @@index([isDemo])
+  @@index([isTest])
 }
 
 model CancellationPolicy {
@@ -546,6 +579,11 @@ model CancellationPolicy {
   isPublished     Boolean  @default(false)
   fullRefundHours Int?
   partialRefundPct Int?
+  specialistCancelFullRefund Boolean @default(true)
+  clientNoShowRefundPct Int @default(0)
+  freeRescheduleHours Int?
+  packageUnusedProportional Boolean @default(true)
+  cdcWithdrawalDays Int @default(7)
   createdAt       DateTime @default(now())
 
   acceptances PolicyAcceptance[]

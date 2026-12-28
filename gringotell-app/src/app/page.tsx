@@ -8,19 +8,33 @@ import { isStripeConfigured } from "@/lib/stripe";
 import { isDemoMode } from "@/lib/demo";
 import { isServiceBookable } from "@/lib/catalog";
 import { bookableSpecialistSelect } from "@/lib/specialist-profile";
+import { isSpecialistBookable } from "@/lib/verification";
 
 export default async function HomePage() {
   const locale = await getLocale();
   const strings = t(locale);
   const isPt = locale === "pt";
 
-  const [playbookCount, specialistCount, featuredServices, packages] = await Promise.all([
+  const [playbookCount, verifiedSpecialists, featuredServices, packages] = await Promise.all([
     prisma.playbook.count({ where: { published: true } }),
-    prisma.specialistProfile.count({
+    prisma.specialistProfile.findMany({
       where: {
         verificationStatus: "APPROVED",
         operationalStatus: "ACTIVE",
         availabilityRules: { some: {} },
+        services: { some: { isActive: true, catalogStatus: "ACTIVE", isFeatured: true } },
+        user: { isActive: true },
+      },
+      select: {
+        id: true,
+        verificationStatus: true,
+        operationalStatus: true,
+        idDocumentPath: true,
+        idDocumentUrl: true,
+        videoIntroUrl: true,
+        idVerifiedAt: true,
+        videoVerifiedAt: true,
+        availabilityRules: { select: { id: true } },
       },
     }),
     prisma.service.findMany({
@@ -49,6 +63,7 @@ export default async function HomePage() {
     }),
   ]);
   const bookableFeatured = featuredServices.filter(isServiceBookable);
+  const specialistCount = verifiedSpecialists.filter(isSpecialistBookable).length;
   const featuredServiceCount = bookableFeatured.length;
   const featuredPreview = bookableFeatured.slice(0, 6);
 

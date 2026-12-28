@@ -4,10 +4,12 @@ import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { bookingSchema } from "@/lib/validations";
 import { calculateFees } from "@/lib/stripe";
-import { canCreateBookings, isDemoMode } from "@/lib/demo";
-import { assertSlotAvailable, withSpecialistLock } from "@/lib/scheduling";
+import { canCreateBookings, canUseCheckout, checkoutIsTest, isDemoMode } from "@/lib/demo";
+import { assertSlotAvailable, expireCheckoutHolds, withSpecialistLock } from "@/lib/scheduling";
 import { getActiveCancellationPolicy } from "@/lib/policy";
 import { trackEvent } from "@/lib/analytics";
+import { holdExpiresAt } from "@/lib/checkout";
+import { isServiceBookable } from "@/lib/catalog";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -17,7 +19,7 @@ export async function GET() {
 
   const where =
     user.role === "SPECIALIST" && user.specialistProfile
-      ? { specialistId: user.specialistProfile.id }
+      ? { specialistId: user.specialistProfile.id, requestSentAt: { not: null } }
       : { clientId: user.id };
 
   const bookings = await prisma.booking.findMany({
@@ -45,9 +47,11 @@ export async function POST(request: NextRequest) {
     return jsonError("Only foreigners can book services", 401);
   }
 
-  if (!canCreateBookings()) {
+  if (!canCreateBookings() || !canUseCheckout(user)) {
     return jsonError("Payments are not configured", 503);
   }
+
+  await expireCheckoutHolds();
 
   const body = await request.json();
   const parsed = bookingSchema.safeParse(body);
@@ -74,25 +78,27 @@ export async function POST(request: NextRequest) {
     return jsonError("Service not found", 404);
   }
 
-  if (
-    service.specialist.verificationStatus !== "APPROVED" ||
-    service.specialist.operationalStatus !== "ACTIVE" ||
-    service.specialist.availabilityRules.length === 0
-  ) {
+  if (!isServiceBookable(service)) {
     return jsonError("Specialist not available", 400);
-  }
-
-  const categoryApproval = service.specialist.categoryApprovals.find(
-    (approval) => approval.categoryId === service.categoryId,
-  );
-  if (!categoryApproval || categoryApproval.status !== "APPROVED") {
-    return jsonError("Specialist is not approved for this category", 400);
   }
 
   const scheduledAt = new Date(parsed.data.scheduledAt);
   const { platformFeeCents } = calculateFees(service.priceCents);
   const policy = await getActiveCancellationPolicy();
   const demo = isDemoMode();
+  const test = checkoutIsTest();
+
+  const duplicate = await prisma.booking.findFirst({
+    where: {
+      clientId: user.id,
+      serviceId: service.id,
+      scheduledAt,
+      status: { in: ["HOLDING", "PENDING", "CONFIRMED", "IN_PROGRESS"] },
+    },
+  });
+  if (duplicate) {
+    return jsonError("You already have a booking for this time", 409);
+  }
 
   const previousPaid = await prisma.booking.count({
     where: { clientId: user.id, paymentStatus: "PAID", isDemo: demo },
@@ -116,13 +122,15 @@ export async function POST(request: NextRequest) {
           notes: parsed.data.notes,
           totalCents: service.priceCents,
           platformFeeCents,
-          status: "PENDING",
+          status: "HOLDING",
           paymentStatus: "PENDING",
           isDemo: demo,
+          isTest: test,
           source: parsed.data.source,
           playbookSlug: parsed.data.playbookSlug,
           policyVersion: policy.version,
-          expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
+          holdExpiresAt: holdExpiresAt(),
+          expiresAt: holdExpiresAt(),
         },
       });
     });
@@ -147,9 +155,7 @@ export async function POST(request: NextRequest) {
 
   return jsonSuccess({
     booking,
-    checkoutUrl: null,
-    message: demo
-      ? "Request sent. Demo mode: payment is simulated after the specialist accepts."
-      : "Request sent. You will pay only after the specialist accepts.",
+    checkoutPath: `/checkout/booking/${booking.id}`,
+    message: "Time held for 30 minutes. The specialist is notified only after payment or authorization.",
   });
 }

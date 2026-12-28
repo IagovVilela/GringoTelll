@@ -1,3 +1,5 @@
+import { verificationSelect } from "@/lib/verification";
+
 type SpecialistProfilePayload = {
   id: string;
   idDocumentPath: string | null;
@@ -8,13 +10,13 @@ export const bookableSpecialistSelect = {
   id: true,
   bio: true,
   languages: true,
+  neighborhoods: true,
   ratingAvg: true,
   ratingCount: true,
-  verificationStatus: true,
-  operationalStatus: true,
   user: { select: { name: true } },
   availabilityRules: { select: { id: true } },
   categoryApprovals: true,
+  ...verificationSelect,
 } as const;
 
 export function sanitizeSpecialistProfile<T extends SpecialistProfilePayload>(profile: T) {
@@ -23,7 +25,7 @@ export function sanitizeSpecialistProfile<T extends SpecialistProfilePayload>(pr
     ...rest,
     idDocumentUrl: idDocumentPath
       ? `/api/specialist/verification/document?specialistId=${profile.id}`
-      : idDocumentUrl?.startsWith("/uploads/")
+      : idDocumentUrl?.startsWith("/uploads/") || idDocumentUrl?.startsWith("/demo/")
         ? null
         : idDocumentUrl,
   };
@@ -37,4 +39,8 @@ export function omitPrivateSpecialistFields<T extends object>(profile: T) {
   delete copy.idDocumentPath;
   delete copy.idDocumentUrl;
   return copy;
+}
+
+export function publicSpecialistView<T extends SpecialistProfilePayload>(profile: T) {
+  return omitPrivateSpecialistFields(sanitizeSpecialistProfile(profile));
 }

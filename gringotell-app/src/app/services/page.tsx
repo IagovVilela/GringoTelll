@@ -6,6 +6,7 @@ import { t, pickLocale, categoryDisplayName } from "@/lib/i18n";
 import { Card, Badge } from "@/components/ui";
 import { isServiceBookable } from "@/lib/catalog";
 import { bookableSpecialistSelect } from "@/lib/specialist-profile";
+import { liveRatingsBySpecialist } from "@/lib/ratings";
 
 export default async function ServicesPage({
   searchParams,
@@ -20,6 +21,23 @@ export default async function ServicesPage({
     where: { isActive: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
+  const offeredCategoryIds = new Set(
+    (
+      await prisma.service.findMany({
+        where: {
+          isActive: true,
+          catalogStatus: "ACTIVE",
+          specialist: {
+            verificationStatus: "APPROVED",
+            operationalStatus: "ACTIVE",
+            city: "Rio de Janeiro",
+          },
+        },
+        select: { categoryId: true },
+      })
+    ).map((service) => service.categoryId),
+  );
+  const visibleCategories = categories.filter((cat) => offeredCategoryIds.has(cat.id));
 
   const services = await prisma.service.findMany({
     where: {
@@ -44,6 +62,9 @@ export default async function ServicesPage({
     orderBy: locale === "pt" ? { title: "asc" } : { titleEn: "asc" },
   });
   const bookableServices = services.filter(isServiceBookable);
+  const ratings = await liveRatingsBySpecialist(
+    bookableServices.map((service) => service.specialistId),
+  );
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12">
@@ -61,7 +82,7 @@ export default async function ServicesPage({
         >
           {strings.services.all}
         </Link>
-        {categories.map((cat) => (
+        {visibleCategories.map((cat) => (
           <Link
             key={cat.id}
             href={`/services?category=${cat.slug}`}
@@ -92,7 +113,7 @@ export default async function ServicesPage({
               <div className="mt-4 flex items-center justify-between text-sm">
                 <span className="text-slate-500">
                   {service.specialist.user.name} · ★{" "}
-                  {service.specialist.ratingAvg.toFixed(1)}
+                  {(ratings.get(service.specialistId)?.ratingAvg ?? 0).toFixed(1)}
                 </span>
                 <span className="font-semibold text-emerald-700">
                   {formatBRL(service.priceCents)}

@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { serviceSchema } from "@/lib/validations";
 import { isServiceBookable } from "@/lib/catalog";
-import { bookableSpecialistSelect } from "@/lib/specialist-profile";
+import { bookableSpecialistSelect, publicSpecialistView } from "@/lib/specialist-profile";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -34,7 +34,12 @@ export async function GET(request: NextRequest) {
     orderBy: { createdAt: "desc" },
   });
 
-  return jsonSuccess({ services: services.filter(isServiceBookable) });
+  return jsonSuccess({
+    services: services.filter(isServiceBookable).map((service) => ({
+      ...service,
+      specialist: publicSpecialistView(service.specialist),
+    })),
+  });
 }
 
 export async function POST(request: NextRequest) {

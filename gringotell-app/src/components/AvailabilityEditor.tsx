@@ -15,6 +15,7 @@ export function AvailabilityEditor() {
     [1, 2, 3, 4, 5].map((weekday) => ({ weekday, startMinute: 540, endMinute: 1080 })),
   );
   const [message, setMessage] = useState("");
+  const [blocks, setBlocks] = useState<{ id: string; startsAt: string; endsAt: string }[]>([]);
 
   useEffect(() => {
     fetch("/api/availability")
@@ -29,6 +30,7 @@ export function AvailabilityEditor() {
             })),
           );
         }
+        if (Array.isArray(data.blocks)) setBlocks(data.blocks);
       })
       .catch(() => {});
   }, []);
@@ -121,6 +123,34 @@ export function AvailabilityEditor() {
           {isPt ? "Adicionar bloqueio" : "Add block"}
         </button>
       </div>
+      {blocks.length > 0 && (
+        <ul className="mt-4 space-y-2 text-sm">
+          {blocks.map((block) => (
+            <li key={block.id} className="flex items-center justify-between gap-3">
+              <span>
+                {new Date(block.startsAt).toLocaleString(isPt ? "pt-BR" : "en-US", {
+                  timeZone: "America/Sao_Paulo",
+                })}
+                {" → "}
+                {new Date(block.endsAt).toLocaleString(isPt ? "pt-BR" : "en-US", {
+                  timeZone: "America/Sao_Paulo",
+                })}
+              </span>
+              <button
+                type="button"
+                className="text-red-600 underline"
+                onClick={async () => {
+                  await fetch(`/api/availability?blockId=${block.id}`, { method: "DELETE" });
+                  setBlocks((current) => current.filter((item) => item.id !== block.id));
+                  setMessage(isPt ? "Bloqueio removido." : "Block removed.");
+                }}
+              >
+                {isPt ? "Remover" : "Remove"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
     </section>
   );

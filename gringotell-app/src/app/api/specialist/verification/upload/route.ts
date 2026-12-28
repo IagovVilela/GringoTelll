@@ -70,8 +70,10 @@ export async function POST(request: NextRequest) {
   const profile = await prisma.specialistProfile.upsert({
     where: { userId: user.id },
     update: {
-      ...(idDocumentPath ? { idDocumentPath, idDocumentUrl: null } : {}),
-      ...(videoIntroUrl ? { videoIntroUrl } : {}),
+      ...(idDocumentPath
+        ? { idDocumentPath, idDocumentUrl: null, idVerifiedAt: null }
+        : {}),
+      ...(videoIntroUrl ? { videoIntroUrl, videoVerifiedAt: null } : {}),
     },
     create: {
       userId: user.id,

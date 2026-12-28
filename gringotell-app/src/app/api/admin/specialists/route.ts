@@ -70,12 +70,27 @@ export async function PATCH(request: NextRequest) {
     idDocumentUrl?: string;
     videoIntroUrl?: string;
     verifiedAt?: Date;
+    idVerifiedAt?: Date | null;
+    videoVerifiedAt?: Date | null;
     operationalStatus?: "ACTIVE" | "PAUSED" | "VACATION" | "FULL";
   } = {};
 
   if (status) {
+    const current = await prisma.specialistProfile.findUnique({
+      where: { id: specialistId },
+      select: { idDocumentPath: true, videoIntroUrl: true },
+    });
+    if (status === "APPROVED" && (!current?.idDocumentPath || !current.videoIntroUrl)) {
+      return jsonError("Identity document and intro video are required before approval");
+    }
     data.verificationStatus = status;
-    if (status === "APPROVED") data.verifiedAt = new Date();
+    if (status === "APPROVED") {
+      data.verifiedAt = new Date();
+      Object.assign(data, {
+        idVerifiedAt: new Date(),
+        videoVerifiedAt: new Date(),
+      });
+    }
   }
   if (operationalStatus) data.operationalStatus = operationalStatus;
   if (idDocumentUrl !== undefined) data.idDocumentUrl = idDocumentUrl;

@@ -34,7 +34,7 @@ type PackageBooking = {
 };
 
 export function PackageBookingsPanel({ role }: { role: string }) {
-  const { locale } = useLocale();
+  const { locale, strings } = useLocale();
   const isPt = locale === "pt";
   const [bookings, setBookings] = useState<PackageBooking[]>([]);
 
@@ -76,7 +76,7 @@ export function PackageBookingsPanel({ role }: { role: string }) {
             </div>
             <div className="text-right">
               <Badge variant={booking.status === "COMPLETED" ? "success" : "warning"}>
-                {booking.status}
+                {strings.status[booking.status as keyof typeof strings.status] ?? booking.status}
               </Badge>
               <p className="mt-2 font-semibold text-emerald-700">{formatBRL(booking.totalCents)}</p>
             </div>

@@ -9,7 +9,6 @@ export function BookingPilotActions({
   kind = "booking",
   role,
   status,
-  paymentStatus,
   isDemo,
   clientConfirmed,
   cancellationRequested,
@@ -21,7 +20,7 @@ export function BookingPilotActions({
   kind?: "booking" | "package";
   role: string;
   status: string;
-  paymentStatus: string;
+  paymentStatus?: string;
   isDemo: boolean;
   clientConfirmed: boolean;
   cancellationRequested: boolean;
@@ -81,20 +80,18 @@ export function BookingPilotActions({
           </button>
         </>
       )}
+      {role === "FOREIGNER" && status === "HOLDING" && (
+        <a
+          href={`/${kind === "package" ? "checkout/package" : "checkout/booking"}/${bookingId}`}
+          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white"
+        >
+          {isPt ? "Continuar checkout" : "Continue checkout"}
+        </a>
+      )}
       {role === "FOREIGNER" &&
-        status === "PENDING" &&
-        Boolean(specialistAcceptedAt) &&
-        paymentStatus !== "PAID" &&
-        !isDemo && (
-          <button
-            type="button"
-            onClick={() => void run("pay")}
-            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white"
-          >
-            {isPt ? "Pagar em BRL" : "Pay in BRL"}
-          </button>
-        )}
-      {role === "FOREIGNER" && status !== "CANCELLED" && !cancellationRequested && (
+        status !== "CANCELLED" &&
+        status !== "HOLDING" &&
+        !cancellationRequested && (
         <button
           type="button"
           onClick={() => void run("cancel-request", { reason: "Client requested cancellation" })}

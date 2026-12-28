@@ -49,7 +49,10 @@ export async function POST(request: NextRequest) {
   });
 
   const stats = await prisma.review.aggregate({
-    where: { specialistId: booking.specialistId },
+    where: {
+      specialistId: booking.specialistId,
+      booking: { isDemo: false, isTest: false, status: "COMPLETED" },
+    },
     _avg: { rating: true },
     _count: { rating: true },
   });

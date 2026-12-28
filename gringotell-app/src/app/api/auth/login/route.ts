@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
       return jsonError("Invalid email or password", 401);
     }
 
-    if (user.isBanned) {
+    if (user.isBanned || !user.isActive) {
       return jsonError("Account suspended", 403);
     }
 
@@ -42,7 +42,8 @@ export async function POST(request: NextRequest) {
         specialistProfile: user.specialistProfile,
       },
     });
-  } catch {
+  } catch (error) {
+    console.error("POST /api/auth/login failed:", error);
     return jsonError("Login failed", 500);
   }
 }

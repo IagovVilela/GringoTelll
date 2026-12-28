@@ -2,15 +2,16 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { stripe } from "@/lib/stripe";
-import { cancelAuthorizedPayment, captureAuthorizedPayment } from "@/lib/payments";
-import { trackEvent } from "@/lib/analytics";
-import {
-  sendBookingConfirmationEmail,
-  sendBookingNotificationToSpecialist,
-} from "@/lib/email";
+import { confirmBookingPayment } from "@/lib/checkout";
+import { expireCheckoutHolds } from "@/lib/scheduling";
 import Stripe from "stripe";
 
 export const dynamic = "force-dynamic";
+
+async function paymentIntentState(paymentIntentId: string | undefined) {
+  if (!stripe || !paymentIntentId) return null;
+  return stripe.paymentIntents.retrieve(paymentIntentId);
+}
 
 export async function POST(request: NextRequest) {
   if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
@@ -41,112 +42,72 @@ export async function POST(request: NextRequest) {
     return jsonSuccess({ received: true, duplicate: true });
   }
 
-  if (event.type === "checkout.session.completed") {
+  await expireCheckoutHolds();
+
+  if (
+    event.type === "checkout.session.completed" ||
+    event.type === "checkout.session.async_payment_succeeded"
+  ) {
     const session = event.data.object as Stripe.Checkout.Session;
     const paymentIntentId =
       typeof session.payment_intent === "string"
         ? session.payment_intent
         : session.payment_intent?.id;
+    const method = session.metadata?.paymentMethod === "PIX" ? "PIX" : "CARD";
+    const intent = await paymentIntentState(paymentIntentId);
+    const authorized = method === "CARD" && intent?.status === "requires_capture";
+    const paid =
+      session.payment_status === "paid" ||
+      intent?.status === "succeeded" ||
+      event.type === "checkout.session.async_payment_succeeded";
+
+    if (!authorized && !paid) {
+      await prisma.stripeEvent.create({ data: { id: event.id, type: event.type } });
+      return jsonSuccess({ received: true, pending: true });
+    }
+
+    const paymentStatus = authorized ? "AUTHORIZED" : "PAID";
 
     if (session.metadata?.bookingId) {
-      const existing = await prisma.booking.findUnique({
-        where: { id: session.metadata.bookingId },
-      });
-      if (!existing?.specialistAcceptedAt) {
-        if (paymentIntentId) await cancelAuthorizedPayment(paymentIntentId);
-        await prisma.stripeEvent.create({
-          data: { id: event.id, type: event.type },
-        });
-        return jsonError("Booking was not accepted", 409);
-      }
-      await prisma.booking.update({
-        where: { id: session.metadata.bookingId },
-        data: {
-          paymentStatus: "AUTHORIZED",
-          authorizedAt: new Date(),
-          stripePaymentIntentId: paymentIntentId,
-        },
-      });
-      if (paymentIntentId) {
-        await captureAuthorizedPayment(paymentIntentId);
-      }
-      const booking = await prisma.booking.update({
-        where: { id: session.metadata.bookingId },
-        data: {
-          paymentStatus: "PAID",
-          status: "CONFIRMED",
-          paidAt: new Date(),
-        },
-        include: {
-          service: true,
-          client: { select: { name: true, email: true } },
-          specialist: {
-            include: { user: { select: { name: true, email: true } } },
-          },
-        },
-      });
-
-      await Promise.all([
-        sendBookingConfirmationEmail({
-          to: booking.client.email,
-          clientName: booking.client.name,
-          specialistName: booking.specialist.user.name,
-          serviceTitle: booking.service.titleEn,
-          scheduledAt: booking.scheduledAt,
-          totalCents: booking.totalCents,
-        }),
-        sendBookingNotificationToSpecialist({
-          to: booking.specialist.user.email,
-          specialistEmail: booking.specialist.user.email,
-          clientName: booking.client.name,
-          specialistName: booking.specialist.user.name,
-          serviceTitle: booking.service.titleEn,
-          scheduledAt: booking.scheduledAt,
-          totalCents: booking.totalCents,
-        }),
-      ]).catch(() => {});
-
-      await trackEvent({
-        name: "booking_paid",
-        entityId: booking.id,
-        isDemo: booking.isDemo,
+      await confirmBookingPayment({
+        kind: "booking",
+        id: session.metadata.bookingId,
+        method,
+        paymentStatus,
+        paymentIntentId,
       });
     }
 
     if (session.metadata?.packageBookingId) {
-      const existingPackage = await prisma.packageBooking.findUnique({
-        where: { id: session.metadata.packageBookingId },
+      await confirmBookingPayment({
+        kind: "package",
+        id: session.metadata.packageBookingId,
+        method,
+        paymentStatus,
+        paymentIntentId,
       });
-      if (!existingPackage?.specialistAcceptedAt) {
-        if (paymentIntentId) await cancelAuthorizedPayment(paymentIntentId);
-        await prisma.stripeEvent.create({
-          data: { id: event.id, type: event.type },
-        });
-        return jsonError("Package booking was not accepted", 409);
-      }
-      await prisma.packageBooking.update({
-        where: { id: session.metadata.packageBookingId },
-        data: {
-          paymentStatus: "AUTHORIZED",
-          authorizedAt: new Date(),
-          stripePaymentIntentId: paymentIntentId,
+    }
+  }
+
+  if (
+    event.type === "checkout.session.expired" ||
+    event.type === "checkout.session.async_payment_failed"
+  ) {
+    const session = event.data.object as Stripe.Checkout.Session;
+    if (session.metadata?.bookingId) {
+      await prisma.booking.updateMany({
+        where: { id: session.metadata.bookingId, status: "HOLDING", paymentStatus: "PENDING" },
+        data: { status: "CANCELLED", paymentStatus: "FAILED", holdExpiresAt: null },
+      });
+    }
+    if (session.metadata?.packageBookingId) {
+      await prisma.packageBooking.updateMany({
+        where: {
+          id: session.metadata.packageBookingId,
+          status: "HOLDING",
+          paymentStatus: "PENDING",
         },
-      });
-      if (paymentIntentId) {
-        await captureAuthorizedPayment(paymentIntentId);
-      }
-      await prisma.packageBooking.update({
-        where: { id: session.metadata.packageBookingId },
-        data: {
-          paymentStatus: "PAID",
-          status: "CONFIRMED",
-          paidAt: new Date(),
-        },
-      });
-      await trackEvent({
-        name: "booking_paid",
-        entityId: session.metadata.packageBookingId,
-        isDemo: existingPackage.isDemo,
+        data: { status: "CANCELLED", paymentStatus: "FAILED", holdExpiresAt: null },
       });
     }
   }

@@ -1,10 +1,11 @@
 import type { CatalogStatus, OperationalStatus, VerificationStatus } from "@prisma/client";
+import { isSpecialistBookable, type VerificationFields } from "@/lib/verification";
 
 type BookableService = {
   isActive: boolean;
   catalogStatus: CatalogStatus;
   categoryId: string;
-  specialist: {
+  specialist: VerificationFields & {
     verificationStatus: VerificationStatus;
     operationalStatus: OperationalStatus;
     availabilityRules: unknown[];
@@ -14,9 +15,7 @@ type BookableService = {
 
 export function isServiceBookable(service: BookableService): boolean {
   if (!service.isActive || service.catalogStatus !== "ACTIVE") return false;
-  if (service.specialist.verificationStatus !== "APPROVED") return false;
-  if (service.specialist.operationalStatus !== "ACTIVE") return false;
-  if (service.specialist.availabilityRules.length === 0) return false;
+  if (!isSpecialistBookable(service.specialist)) return false;
   return service.specialist.categoryApprovals.some(
     (approval) =>
       approval.categoryId === service.categoryId && approval.status === "APPROVED",
@@ -28,3 +27,5 @@ export const PACKAGE_CATEGORY: Record<string, string> = {
   "health-setup": "HEALTH",
   "first-30-days": "BUREAUCRACY",
 };
+
+export const HOUSING_SERVICE_TITLE_EN = "Rental accompaniment and interpretation";

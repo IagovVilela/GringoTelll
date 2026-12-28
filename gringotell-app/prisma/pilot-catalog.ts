@@ -1,4 +1,6 @@
 import { PrismaClient } from "@prisma/client";
+import { reconcileSpecialistVerification } from "./demo-verification";
+import { ensureUnpublishedCancellationProposal } from "../src/lib/policy";
 
 const prisma = new PrismaClient();
 
@@ -166,8 +168,8 @@ const REWRITE: Record<
       "I accompany viewings or rental conversations and interpret. I do not provide legal review of the lease.",
     scopePt: "Acompanhamento e tradução.",
     scopeEn: "Accompaniment and interpretation.",
-    regulatoryLimitPt: "Sem análise jurídica.",
-    regulatoryLimitEn: "No legal analysis.",
+    regulatoryLimitPt: "Sem garantia de encontrar imóvel e sem análise jurídica.",
+    regulatoryLimitEn: "No guarantee of finding a property and no legal analysis.",
     featured: true,
   },
   "Revisão básica de contrato de trabalho": {
@@ -333,7 +335,7 @@ async function main() {
       steps: [
         ["Chegada", "Arrival", "CPF, chip, banco e Pix.", "CPF, SIM, bank and Pix.", 240],
         ["Saúde", "Health", "Acompanhamento e interpretação na primeira consulta.", "Accompaniment and interpretation at the first appointment.", 120],
-        ["Moradia", "Housing", "Acompanhar visitas e traduzir conversas de aluguel.", "Accompany viewings and interpret rental conversations.", 120],
+        ["Moradia", "Housing", "Acompanhamento e tradução no aluguel, sem garantia de encontrar imóvel e sem análise jurídica.", "Rental accompaniment and interpretation, with no guarantee of finding a property and no legal analysis.", 120],
         ["Bairro", "Neighborhood", "Rotina local, transporte e segurança básica.", "Local routine, transport and basic safety.", 180],
       ],
     },
@@ -374,8 +376,11 @@ async function main() {
       },
     });
 
-    const existingSteps = await prisma.packageStep.count({ where: { packageId: row.id } });
-    if (existingSteps === 0) {
+    const existingSteps = await prisma.packageStep.findMany({
+      where: { packageId: row.id },
+      orderBy: { sortOrder: "asc" },
+    });
+    if (existingSteps.length === 0) {
       await prisma.packageStep.createMany({
         data: pkg.steps.map((step, index) => ({
           packageId: row.id,
@@ -387,6 +392,21 @@ async function main() {
           durationMin: step[4],
         })),
       });
+    } else {
+      for (const [index, step] of pkg.steps.entries()) {
+        const current = existingSteps[index];
+        if (!current) continue;
+        await prisma.packageStep.update({
+          where: { id: current.id },
+          data: {
+            title: step[0],
+            titleEn: step[1],
+            description: step[2],
+            descriptionEn: step[3],
+            durationMin: step[4],
+          },
+        });
+      }
     }
   }
 
@@ -535,6 +555,9 @@ async function main() {
     }
   }
 
+  await ensureUnpublishedCancellationProposal();
+  await reconcileSpecialistVerification(prisma);
+
   await prisma.cancellationPolicy.upsert({
     where: { version: "draft-unspecified" },
     update: {},
@@ -549,6 +572,34 @@ async function main() {
       isPublished: false,
     },
   });
+
+  const activeServices = await prisma.service.findMany({
+    where: { isActive: true, catalogStatus: "ACTIVE" },
+    include: { _count: { select: { bookings: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  const grouped = new Map<string, typeof activeServices>();
+  for (const service of activeServices) {
+    const key = `${service.specialistId}::${service.titleEn}`;
+    const list = grouped.get(key) ?? [];
+    list.push(service);
+    grouped.set(key, list);
+  }
+  for (const group of grouped.values()) {
+    if (group.length < 2) continue;
+    const ranked = [...group].sort((a, b) => {
+      if (b._count.bookings !== a._count.bookings) {
+        return b._count.bookings - a._count.bookings;
+      }
+      return a.createdAt.getTime() - b.createdAt.getTime();
+    });
+    for (const duplicate of ranked.slice(1)) {
+      await prisma.service.update({
+        where: { id: duplicate.id },
+        data: { isActive: false, catalogStatus: "RETIRED", isFeatured: false },
+      });
+    }
+  }
 
   const first30 = await prisma.service.findFirst({
     where: { titleEn: { contains: "First 30 Days" } },

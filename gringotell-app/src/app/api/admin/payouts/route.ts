@@ -18,8 +18,8 @@ export async function GET(request: NextRequest) {
     where: {
       ...(status ? { status } : {}),
       OR: [
-        { booking: { isDemo: false } },
-        { packageBooking: { isDemo: false } },
+        { booking: { isDemo: false, isTest: false } },
+        { packageBooking: { isDemo: false, isTest: false } },
         { bookingId: null, packageBookingId: null },
       ],
     },
@@ -53,6 +53,7 @@ export async function GET(request: NextRequest) {
       status: "COMPLETED",
       paymentStatus: "PAID",
       isDemo: false,
+      isTest: false,
       disputeStatus: { not: "OPEN" },
       payouts: { none: {} },
       OR: [
@@ -75,6 +76,7 @@ export async function GET(request: NextRequest) {
       status: "COMPLETED",
       paymentStatus: "PAID",
       isDemo: false,
+      isTest: false,
       disputeStatus: { not: "OPEN" },
       payouts: { none: {} },
       OR: [
@@ -152,7 +154,7 @@ export async function POST(request: NextRequest) {
       if (!packageBooking) {
         return jsonError("Booking not found", 404);
       }
-      if (packageBooking.isDemo) {
+      if (packageBooking.isDemo || packageBooking.isTest) {
         return jsonError("Demo bookings cannot be paid out");
       }
       if (packageBooking.status !== "COMPLETED" || packageBooking.paymentStatus !== "PAID") {
@@ -178,7 +180,7 @@ export async function POST(request: NextRequest) {
       });
       return jsonSuccess({ payout }, 201);
     }
-    if (booking.isDemo) {
+    if (booking.isDemo || booking.isTest) {
       return jsonError("Demo bookings cannot be paid out");
     }
     if (booking.status !== "COMPLETED" || booking.paymentStatus !== "PAID") {
@@ -245,7 +247,12 @@ export async function PATCH(request: NextRequest) {
     include: { booking: true, packageBooking: true },
   });
   if (!existing) return jsonError("Payout not found", 404);
-  if (existing.booking?.isDemo || existing.packageBooking?.isDemo) {
+  if (
+    existing.booking?.isDemo ||
+    existing.booking?.isTest ||
+    existing.packageBooking?.isDemo ||
+    existing.packageBooking?.isTest
+  ) {
     return jsonError("Demo bookings cannot be paid out");
   }
   if (existing.heldReason) return jsonError("Payout is held");

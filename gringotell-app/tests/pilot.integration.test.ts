@@ -3,6 +3,7 @@ import { after, describe, it } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import {
   assertSlotAvailable,
+  assignPackageMeetings,
   listAvailableSlots,
   withSpecialistLock,
 } from "../src/lib/scheduling";
@@ -46,6 +47,8 @@ describe("pilot database flows", () => {
     const specialist = await prisma.specialistProfile.findFirst({
       where: {
         verificationStatus: "APPROVED",
+        idVerifiedAt: { not: null },
+        videoVerifiedAt: { not: null },
         availabilityRules: { some: {} },
         services: { some: { catalogStatus: "ACTIVE", isActive: true } },
       },
@@ -85,7 +88,8 @@ describe("pilot database flows", () => {
       }),
     );
 
-    const laterSlot = slots.find((slot) => slot.getTime() !== scheduledAt.getTime());
+    const firstEnd = scheduledAt.getTime() + specialist.services[0].durationMin * 60_000;
+    const laterSlot = slots.find((slot) => slot.getTime() >= firstEnd);
     if (laterSlot) {
       const attempts = await Promise.allSettled([
         withSpecialistLock(specialist.id, async (tx) => {
@@ -139,6 +143,81 @@ describe("pilot database flows", () => {
     await prisma.booking.delete({ where: { id: created.id } });
   });
 
+  it("blocks a later service when a package meeting occupies that time", async (t) => {
+    if (!(await dbReady())) {
+      t.skip("database unavailable");
+      return;
+    }
+    const pkg = await prisma.package.findUnique({
+      where: { slug: "first-3-days" },
+      include: { steps: { orderBy: { sortOrder: "asc" } } },
+    });
+    const specialist = await prisma.specialistProfile.findFirst({
+      where: {
+        verificationStatus: "APPROVED",
+        idVerifiedAt: { not: null },
+        availabilityRules: { some: {} },
+      },
+    });
+    const client = await prisma.user.findFirst({ where: { role: "FOREIGNER" } });
+    if (!pkg || !specialist || !client || pkg.steps.length === 0) {
+      t.skip("seed data unavailable");
+      return;
+    }
+
+    const slots = await listAvailableSlots({
+      specialistId: specialist.id,
+      durationMin: pkg.steps[0].durationMin,
+      from: new Date(),
+    });
+    if (slots.length === 0) {
+      t.skip("no slots");
+      return;
+    }
+
+    const booking = await withSpecialistLock(specialist.id, async (tx) => {
+      const meetings = await assignPackageMeetings({
+        specialistId: specialist.id,
+        firstStart: slots[0],
+        steps: pkg.steps.map((step) => ({ id: step.id, durationMin: step.durationMin })),
+        tx,
+      });
+      return tx.packageBooking.create({
+        data: {
+          clientId: client.id,
+          specialistId: specialist.id,
+          packageId: pkg.id,
+          scheduledAt: slots[0],
+          totalCents: pkg.priceCents,
+          platformFeeCents: Math.round(pkg.priceCents * 0.2),
+          isDemo: true,
+          isTest: true,
+          status: "HOLDING",
+          steps: {
+            create: meetings.map((meeting) => ({
+              packageStepId: meeting.packageStepId,
+              scheduledAt: meeting.scheduledAt,
+              status: "SCHEDULED",
+            })),
+          },
+        },
+        include: { steps: true },
+      });
+    });
+
+    const occupied = booking.steps.find((step) => step.scheduledAt);
+    assert.ok(occupied?.scheduledAt);
+    await assert.rejects(() =>
+      assertSlotAvailable({
+        specialistId: specialist.id,
+        scheduledAt: occupied!.scheduledAt!,
+        durationMin: 60,
+      }),
+    );
+
+    await prisma.packageBooking.delete({ where: { id: booking.id } });
+  });
+
   it("creates a package booking with bilingual step placeholders", async (t) => {
     if (!(await dbReady())) {
       t.skip("database unavailable");
@@ -149,7 +228,11 @@ describe("pilot database flows", () => {
       include: { steps: true },
     });
     const specialist = await prisma.specialistProfile.findFirst({
-      where: { verificationStatus: "APPROVED", availabilityRules: { some: {} } },
+      where: {
+        verificationStatus: "APPROVED",
+        idVerifiedAt: { not: null },
+        availabilityRules: { some: {} },
+      },
     });
     const client = await prisma.user.findFirst({ where: { role: "FOREIGNER" } });
     if (!pkg || !specialist || !client) {

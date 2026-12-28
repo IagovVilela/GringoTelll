@@ -76,7 +76,7 @@ export async function getCurrentUser(): Promise<
     return null;
   }
 
-  if (session.user.isBanned) {
+  if (session.user.isBanned || !session.user.isActive) {
     await prisma.session.delete({ where: { id: session.id } });
     return null;
   }

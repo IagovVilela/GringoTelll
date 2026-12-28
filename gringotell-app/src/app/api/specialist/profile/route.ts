@@ -18,6 +18,9 @@ export async function GET() {
   if (!user) {
     return jsonError("Unauthorized", 401);
   }
+  if (user.role !== "SPECIALIST") {
+    return jsonError("Forbidden", 403);
+  }
   if (!user.specialistProfile) {
     return jsonSuccess({ profile: null });
   }

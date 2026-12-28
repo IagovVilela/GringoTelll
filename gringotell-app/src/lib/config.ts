@@ -20,6 +20,8 @@ export const APP_CONFIG = {
   timezone: "America/Sao_Paulo",
   featuredCategories: ["HEALTH", "BUREAUCRACY"] as const,
   payoutHoldHours: 48,
+  checkoutHoldMinutes: 30,
+  bookingBufferMin: 0,
 } as const;
 
 export const CATEGORY_LABELS: Record<string, { en: string; pt: string }> = {

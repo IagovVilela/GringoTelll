@@ -25,6 +25,7 @@ export async function trackEvent(input: {
   entityId?: string;
   metadata?: Record<string, string | number | boolean | null>;
   isDemo?: boolean;
+  isTest?: boolean;
 }): Promise<void> {
   if (!ALLOWED_EVENTS.has(input.name)) return;
 
@@ -36,6 +37,15 @@ export async function trackEvent(input: {
       entityId: input.entityId,
       metadata: input.metadata ? JSON.stringify(input.metadata) : null,
       isDemo: Boolean(input.isDemo),
+      isTest: Boolean(input.isTest ?? input.isDemo),
     },
   });
 }
+
+export const BROWSER_NAVIGATION_EVENTS = new Set([
+  "playbook_view",
+  "playbook_cta_click",
+  "package_view",
+  "service_click",
+  "arrival_plan_created",
+]);

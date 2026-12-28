@@ -48,6 +48,7 @@ export function BookingStatusActions({
   }
 
   const actionLabels: Record<BookingStatus, string> = {
+    HOLDING: s.HOLDING,
     PENDING: s.PENDING,
     CONFIRMED: s.confirm,
     IN_PROGRESS: s.start,

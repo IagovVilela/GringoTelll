@@ -24,6 +24,7 @@ export function BookingForm({ service }: { service: Service }) {
   const s = strings.services;
   const isPt = locale === "pt";
   const [loading, setLoading] = useState(false);
+  const [slotsLoading, setSlotsLoading] = useState(true);
   const [error, setError] = useState("");
   const [slots, setSlots] = useState<string[]>([]);
   const [policy, setPolicy] = useState<{ titleEn: string; titlePt: string; bodyEn: string; bodyPt: string } | null>(null);
@@ -32,7 +33,8 @@ export function BookingForm({ service }: { service: Service }) {
     fetch(`/api/availability?specialistId=${service.specialistId}&durationMin=${service.durationMin}`)
       .then((res) => res.json())
       .then((data) => setSlots(data.slots ?? []))
-      .catch(() => setSlots([]));
+      .catch(() => setSlots([]))
+      .finally(() => setSlotsLoading(false));
     fetch("/api/policy")
       .then((res) => res.json())
       .then((data) => setPolicy(data.policy ?? null))
@@ -69,7 +71,7 @@ export function BookingForm({ service }: { service: Service }) {
       return;
     }
 
-    router.push("/bookings?success=true");
+    router.push(data.checkoutPath ?? "/bookings");
     router.refresh();
   }
 
@@ -87,7 +89,12 @@ export function BookingForm({ service }: { service: Service }) {
 
       <div>
         <label className="mb-1 block text-sm font-medium">{s.date}</label>
-        <select name="scheduledAt" required className="w-full rounded-lg border border-slate-300 px-3 py-2">
+        <select
+          name="scheduledAt"
+          required
+          disabled={slotsLoading || slots.length === 0}
+          className="w-full rounded-lg border border-slate-300 px-3 py-2"
+        >
           {slots.map((slot) => (
             <option key={slot} value={slot}>
               {new Date(slot).toLocaleString(isPt ? "pt-BR" : "en-US", {
@@ -96,7 +103,12 @@ export function BookingForm({ service }: { service: Service }) {
             </option>
           ))}
         </select>
-        {slots.length === 0 && (
+        {slotsLoading && (
+          <p className="mt-2 text-sm text-slate-600">
+            {isPt ? "Carregando horários…" : "Loading times…"}
+          </p>
+        )}
+        {!slotsLoading && slots.length === 0 && (
           <p className="mt-2 text-sm text-amber-700">
             {isPt ? "Sem horários disponíveis." : "No available times."}
           </p>
@@ -121,10 +133,10 @@ export function BookingForm({ service }: { service: Service }) {
 
       <button
         type="submit"
-        disabled={loading || slots.length === 0}
+        disabled={loading || slotsLoading || slots.length === 0}
         className="w-full rounded-lg bg-emerald-600 py-2.5 font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
       >
-        {loading ? s.booking : `${s.bookFor} ${formatBRL(service.priceCents)}`}
+        {loading ? s.booking : `${isPt ? "Ir ao checkout" : "Go to checkout"} · ${formatBRL(service.priceCents)}`}
       </button>
     </form>
   );

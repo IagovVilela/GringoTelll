@@ -11,14 +11,15 @@ export async function GET(request: NextRequest) {
   const specialistId = request.nextUrl.searchParams.get("specialistId");
   if (!specialistId) return jsonError("specialistId required");
 
-  const profile = await prisma.specialistProfile.findUnique({
-    where: { id: specialistId },
-  });
-  if (!profile?.idDocumentPath) return jsonError("Document not found", 404);
-
-  const isOwner = user.specialistProfile?.id === specialistId;
+  const isOwner = user.role === "SPECIALIST" && user.specialistProfile?.id === specialistId;
   const isAdmin = user.role === "ADMIN";
   if (!isOwner && !isAdmin) return jsonError("Unauthorized", 401);
+
+  const profile = await prisma.specialistProfile.findUnique({
+    where: { id: specialistId },
+    select: { id: true, idDocumentPath: true },
+  });
+  if (!profile?.idDocumentPath) return jsonError("Document not found", 404);
 
   await prisma.documentAccessLog.create({
     data: {

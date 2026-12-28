@@ -72,6 +72,10 @@ export default function SpecialistDashboard() {
           router.push("/login");
           return null;
         }
+        if (r.status === 403) {
+          router.push("/");
+          return null;
+        }
         return r.json();
       }),
       fetch("/api/categories").then((r) => r.json()),

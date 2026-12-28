@@ -45,6 +45,12 @@ export async function GET(
   );
 
   if (!allowed) return jsonError("Unauthorized", 401);
+  if (
+    user.role === "SPECIALIST" &&
+    (!booking.requestSentAt || booking.status === "HOLDING")
+  ) {
+    return jsonError("Unauthorized", 401);
+  }
 
   const messages = await prisma.message.findMany({
     where: { bookingId },
@@ -84,8 +90,8 @@ export async function POST(
 
   if (!allowed) return jsonError("Unauthorized", 401);
 
-  if (booking.status === "CANCELLED") {
-    return jsonError("Cannot message cancelled booking", 400);
+  if (booking.status === "CANCELLED" || booking.status === "HOLDING" || !booking.requestSentAt) {
+    return jsonError("Cannot message this booking yet", 400);
   }
 
   const message = await prisma.message.create({

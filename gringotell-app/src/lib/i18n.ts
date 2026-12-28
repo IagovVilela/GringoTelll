@@ -156,6 +156,7 @@ export const translations = {
       confirmCancelDesc:
         "The client will be notified and the booking will be marked as cancelled. Are you sure?",
       goBack: "Go back",
+      HOLDING: "Time held",
       PENDING: "Pending",
       CONFIRMED: "Confirmed",
       IN_PROGRESS: "In progress",
@@ -616,6 +617,7 @@ export const translations = {
       confirmCancelDesc:
         "O cliente será notificado e o agendamento será marcado como cancelado. Tem certeza?",
       goBack: "Voltar",
+      HOLDING: "Horário reservado",
       PENDING: "Pendente",
       CONFIRMED: "Confirmado",
       IN_PROGRESS: "Em andamento",

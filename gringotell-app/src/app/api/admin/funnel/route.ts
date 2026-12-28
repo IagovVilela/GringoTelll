@@ -8,7 +8,7 @@ export async function GET() {
 
   const events = await prisma.analyticsEvent.groupBy({
     by: ["name"],
-    where: { isDemo: false },
+    where: { isDemo: false, isTest: false },
     _count: true,
   });
 
@@ -19,14 +19,14 @@ export async function GET() {
   });
 
   const playbookViews = await prisma.analyticsEvent.count({
-    where: { name: "playbook_view", isDemo: false },
+    where: { name: "playbook_view", isDemo: false, isTest: false },
   });
   const paid =
     (await prisma.booking.count({
-      where: { paymentStatus: "PAID", isDemo: false },
+      where: { paymentStatus: "PAID", isDemo: false, isTest: false },
     })) +
     (await prisma.packageBooking.count({
-      where: { paymentStatus: "PAID", isDemo: false },
+      where: { paymentStatus: "PAID", isDemo: false, isTest: false },
     }));
 
   return jsonSuccess({

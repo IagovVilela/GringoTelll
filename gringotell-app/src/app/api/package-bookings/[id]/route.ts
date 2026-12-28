@@ -2,9 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonSuccess } from "@/lib/api";
-import { isDemoMode } from "@/lib/demo";
-import { cancelAuthorizedPayment, refundPayment, startCheckout } from "@/lib/payments";
-import { isStripeConfigured } from "@/lib/stripe";
+import { cancelAuthorizedPayment, captureAuthorizedPayment, refundPayment } from "@/lib/payments";
 import { trackEvent } from "@/lib/analytics";
 import { APP_CONFIG } from "@/lib/config";
 
@@ -32,47 +30,40 @@ export async function PATCH(
     if (!isSpecialist && !isAdmin) return jsonError("Unauthorized", 401);
     if (booking.status !== "PENDING") return jsonError("Package booking is not pending");
     if (booking.specialistAcceptedAt) return jsonError("Package booking already accepted");
-    if (booking.isDemo || isDemoMode()) {
-      const updated = await prisma.packageBooking.update({
-        where: { id },
-        data: {
-          status: "CONFIRMED",
-          paymentStatus: "PAID",
-          paidAt: new Date(),
-          isDemo: true,
-          specialistAcceptedAt: new Date(),
-        },
-      });
-      await trackEvent({ name: "booking_paid", entityId: id, isDemo: true });
-      return jsonSuccess({ booking: updated, checkoutUrl: null });
+    if (!booking.requestSentAt) {
+      return jsonError("Payment or authorization is required before acceptance");
     }
-    if (!isStripeConfigured()) return jsonError("Payments are not configured", 503);
+    if (booking.paymentStatus !== "PAID" && booking.paymentStatus !== "AUTHORIZED") {
+      return jsonError("Package booking is not paid or authorized");
+    }
+    if (
+      !booking.isDemo &&
+      booking.paymentStatus === "AUTHORIZED" &&
+      booking.stripePaymentIntentId
+    ) {
+      await captureAuthorizedPayment(booking.stripePaymentIntentId);
+    }
     const updated = await prisma.packageBooking.update({
       where: { id },
-      data: { specialistAcceptedAt: new Date() },
+      data: {
+        status: "CONFIRMED",
+        paymentStatus: "PAID",
+        paidAt: booking.paidAt ?? new Date(),
+        specialistAcceptedAt: new Date(),
+      },
     });
-    return jsonSuccess({
-      booking: updated,
-      checkoutUrl: null,
-      message: "Accepted. The client can now pay in BRL.",
+    await trackEvent({
+      name: "specialist_confirmed",
+      entityId: id,
+      isDemo: booking.isDemo,
+      isTest: booking.isTest,
     });
+    return jsonSuccess({ booking: updated, checkoutUrl: null, message: "Accepted." });
   }
 
   if (body.action === "pay") {
     if (!isClient) return jsonError("Unauthorized", 401);
-    if (booking.status !== "PENDING") return jsonError("Package booking is not awaiting payment");
-    if (!booking.specialistAcceptedAt) return jsonError("Specialist has not accepted yet");
-    if (booking.isDemo) return jsonError("Demo bookings do not use checkout");
-    if (!isStripeConfigured()) return jsonError("Payments are not configured", 503);
-    const checkoutUrl = await startCheckout({
-      kind: "package",
-      id,
-      title: booking.package.titleEn,
-      amountCents: booking.totalCents,
-      successPath: "/bookings?success=true",
-      cancelPath: "/bookings",
-    });
-    return jsonSuccess({ checkoutUrl });
+    return jsonError("Pay from checkout before the specialist is notified", 409);
   }
 
   if (body.action === "reject") {

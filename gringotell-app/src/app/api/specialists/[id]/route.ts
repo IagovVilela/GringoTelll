@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
+import { liveSpecialistRating } from "@/lib/ratings";
 
 export async function GET(
   _request: Request,
@@ -20,15 +21,17 @@ export async function GET(
       reviews: {
         take: 10,
         orderBy: { createdAt: "desc" },
+        where: { booking: { isDemo: false, isTest: false, status: "COMPLETED" } },
         include: { reviewer: { select: { name: true } } },
       },
-      _count: { select: { bookings: { where: { status: "COMPLETED" } } } },
     },
   });
 
   if (!profile || profile.verificationStatus !== "APPROVED") {
     return jsonError("Specialist not found", 404);
   }
+
+  const rating = await liveSpecialistRating(profile.id);
 
   return jsonSuccess({
     specialist: {
@@ -40,13 +43,13 @@ export async function GET(
       city: profile.city,
       photoUrl: profile.photoUrl,
       videoIntroUrl: profile.videoIntroUrl,
-      ratingAvg: profile.ratingAvg,
-      ratingCount: profile.ratingCount,
+      ratingAvg: rating.ratingAvg,
+      ratingCount: rating.ratingCount,
       verifiedAt: profile.verifiedAt,
       verifiedLanguages: profile.verifiedLanguages,
       verifiedExperience: profile.verifiedExperience,
       verificationStatus: profile.verificationStatus,
-      completedServices: profile._count.bookings,
+      completedServices: rating.completed,
       categories: profile.categoryApprovals,
       services: profile.services,
       reviews: profile.reviews,

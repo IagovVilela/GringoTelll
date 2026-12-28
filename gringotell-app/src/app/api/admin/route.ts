@@ -21,10 +21,10 @@ export async function GET() {
     specialists: await prisma.specialistProfile.count({
       where: { verificationStatus: "APPROVED" },
     }),
-    bookings: await prisma.booking.count({ where: { isDemo: false } }),
-    demoBookings: await prisma.booking.count({ where: { isDemo: true } }),
+    bookings: await prisma.booking.count({ where: { isDemo: false, isTest: false } }),
+    demoBookings: await prisma.booking.count({ where: { OR: [{ isDemo: true }, { isTest: true }] } }),
     revenue: await prisma.booking.aggregate({
-      where: { paymentStatus: "PAID", isDemo: false },
+      where: { paymentStatus: "PAID", isDemo: false, isTest: false },
       _sum: { totalCents: true },
     }),
   };

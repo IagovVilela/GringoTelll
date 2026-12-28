@@ -10,6 +10,7 @@ import { BookingForm } from "@/components/BookingForm";
 import { Disclaimer } from "@/components/Disclaimer";
 import { isServiceBookable } from "@/lib/catalog";
 import { bookableSpecialistSelect } from "@/lib/specialist-profile";
+import { liveSpecialistRating } from "@/lib/ratings";
 
 export default async function ServiceDetailPage({
   params,
@@ -33,6 +34,7 @@ export default async function ServiceDetailPage({
 
   if (!service || !service.isActive || service.catalogStatus !== "ACTIVE") notFound();
   const bookable = isServiceBookable(service);
+  const rating = await liveSpecialistRating(service.specialistId);
 
   const title = pickLocale(locale, service.title, service.titleEn);
   const description = pickLocale(
@@ -77,8 +79,8 @@ export default async function ServiceDetailPage({
               </a>
             </p>
             <p className="mt-1 text-sm text-slate-600">
-              ★ {service.specialist.ratingAvg.toFixed(1)} (
-              {service.specialist.ratingCount} {strings.services.reviews}) ·{" "}
+              ★ {rating.ratingAvg.toFixed(1)} (
+              {rating.ratingCount} {strings.services.reviews}) ·{" "}
               {service.specialist.languages}
             </p>
             <p className="mt-3 text-sm text-slate-600">{service.specialist.bio}</p>
@@ -127,8 +129,8 @@ export default async function ServiceDetailPage({
                   specialistId: service.specialistId,
                   specialist: {
                     user: { name: service.specialist.user.name },
-                    ratingAvg: service.specialist.ratingAvg,
-                    ratingCount: service.specialist.ratingCount,
+                    ratingAvg: rating.ratingAvg,
+                    ratingCount: rating.ratingCount,
                   },
                 }}
               />

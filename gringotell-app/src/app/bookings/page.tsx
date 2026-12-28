@@ -27,7 +27,7 @@ export default async function BookingsPage({
   const bookings = await prisma.booking.findMany({
     where:
       user.role === "SPECIALIST" && user.specialistProfile
-        ? { specialistId: user.specialistProfile.id }
+        ? { specialistId: user.specialistProfile.id, requestSentAt: { not: null } }
         : { clientId: user.id },
     include: {
       service: true,
@@ -122,7 +122,7 @@ export default async function BookingsPage({
               />
             )}
 
-            {booking.status !== "CANCELLED" && (
+            {booking.status !== "CANCELLED" && booking.status !== "HOLDING" && (
               <BookingChat bookingId={booking.id} currentUserId={user.id} />
             )}
 

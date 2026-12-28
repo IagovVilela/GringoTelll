@@ -1,6 +1,7 @@
 import { PrismaClient, DisputeStatus, UserRole, VerificationStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { spawnSync } from "node:child_process";
+import { shouldSeedDemoAccounts } from "../src/lib/demo";
 
 const prisma = new PrismaClient();
 
@@ -15,13 +16,67 @@ const CATEGORY_SEEDS = [
   { slug: "SAFETY", name: "Segurança", nameEn: "Safety", sortOrder: 7 },
 ] as const;
 
+const SERVICE_TITLE_ALIASES: Record<string, { title: string; titleEn: string }> = {
+  "Agendar consulta médica particular": {
+    title: "Acompanhar agendamento de consulta particular",
+    titleEn: "Help book a private clinic appointment",
+  },
+  "Acompanhamento à clínica (Go-with-me)": {
+    title: "Acompanhamento e interpretação na clínica",
+    titleEn: "Clinic accompaniment and interpretation",
+  },
+  "Explicar plano de saúde e convênio": {
+    title: "Acompanhar conversa sobre SUS, particular e convênio",
+    titleEn: "Interpret a conversation about SUS, private care and insurance",
+  },
+  "CPF: orientação e acompanhamento": {
+    title: "Acompanhamento para tirar o CPF",
+    titleEn: "Accompaniment to get a CPF",
+  },
+  "Abertura de conta bancária": {
+    title: "Acompanhamento para abrir conta bancária",
+    titleEn: "Accompaniment to open a bank account",
+  },
+  "RNM: orientação e acompanhamento PF": {
+    title: "Acompanhamento e tradução na Polícia Federal",
+    titleEn: "Accompaniment and interpretation at the Federal Police",
+  },
+  "Configurar PIX e pagamentos": {
+    title: "Acompanhamento para configurar Pix",
+    titleEn: "Accompaniment to set up Pix",
+  },
+  "Revisão de contrato de aluguel": {
+    title: "Acompanhamento e tradução no aluguel",
+    titleEn: "Rental accompaniment and interpretation",
+  },
+  "Revisão básica de contrato de trabalho": {
+    title: "Acompanhamento e tradução em conversa trabalhista",
+    titleEn: "Employment conversation accompaniment and interpretation",
+  },
+};
+
 const DEMO_VERIFICATION = {
-  idDocumentUrl: "/demo/sample-rg.svg",
   videoIntroUrl:
     "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
 } as const;
 
+async function runCatalog() {
+  const catalog = spawnSync("npx", ["tsx", "prisma/pilot-catalog.ts"], {
+    stdio: "inherit",
+    shell: true,
+  });
+  if (catalog.status !== 0) {
+    throw new Error("Pilot catalog sync failed");
+  }
+}
+
 async function main() {
+  if (!shouldSeedDemoAccounts()) {
+    console.log("Demo accounts skipped: production seed will not recreate or restore demo credentials.");
+    await runCatalog();
+    return;
+  }
+
   const passwordHash = await bcrypt.hash("password123", 12);
 
   const categoryIds: Record<string, string> = {};
@@ -578,8 +633,18 @@ async function main() {
   ];
 
   for (const service of services) {
+    const rewritten = SERVICE_TITLE_ALIASES[service.title];
     const existing = await prisma.service.findFirst({
-      where: { specialistId: service.specialistId, title: service.title },
+      where: {
+        specialistId: service.specialistId,
+        OR: [
+          { title: service.title },
+          { titleEn: service.titleEn },
+          ...(rewritten
+            ? [{ title: rewritten.title }, { titleEn: rewritten.titleEn }]
+            : []),
+        ],
+      },
     });
     if (!existing) {
       await prisma.service.create({ data: service });
@@ -1177,7 +1242,7 @@ async function main() {
   await prisma.specialistProfile.upsert({
     where: { userId: pendingUser.id },
     update: {
-      idDocumentUrl: DEMO_VERIFICATION.idDocumentUrl,
+      idDocumentUrl: null,
       videoIntroUrl: DEMO_VERIFICATION.videoIntroUrl,
     },
     create: {
@@ -1187,7 +1252,6 @@ async function main() {
       city: "Rio de Janeiro",
       categories: "MOBILITY",
       verificationStatus: VerificationStatus.PENDING,
-      idDocumentUrl: DEMO_VERIFICATION.idDocumentUrl,
       videoIntroUrl: DEMO_VERIFICATION.videoIntroUrl,
     },
   });
@@ -1265,15 +1329,30 @@ async function main() {
   console.log(`    lucia@example.com — Educação`);
   console.log(`    beatriz@example.com — Cultura e lazer`);
   console.log(`  Specialist (pending): ana@example.com — Mobilidade`);
-  console.log(`  Password for all: password123`);
-  console.log(`  Categories: ${CATEGORY_SEEDS.length} | Run /playbooks and /services to browse`);
-  const catalog = spawnSync("npx", ["tsx", "prisma/pilot-catalog.ts"], {
-    stdio: "inherit",
-    shell: true,
+  await prisma.user.updateMany({
+    where: {
+      email: {
+        in: [
+          "admin@gringotell.com",
+          "john@example.com",
+          "maria@example.com",
+          "carlos@example.com",
+          "ana@example.com",
+          "pedro@example.com",
+          "julia@example.com",
+          "rafael@example.com",
+          "lucia@example.com",
+          "beatriz@example.com",
+        ],
+      },
+    },
+    data: { isDemo: true, canCheckoutTest: true },
   });
-  if (catalog.status !== 0) {
-    throw new Error("Pilot catalog sync failed");
-  }
+
+  console.log("Seed completed:");
+  console.log("  Demo accounts marked isDemo. Passwords are not printed.");
+  console.log(`  Categories: ${CATEGORY_SEEDS.length} | Run /playbooks and /services to browse`);
+  await runCatalog();
 }
 
 main()
