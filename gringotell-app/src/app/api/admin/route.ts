@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
 import { sanitizeSpecialistProfile } from "@/lib/specialist-profile";
+import { verificationWriteForStatus } from "@/lib/verification";
+import type { VerificationStatus } from "@prisma/client";
 
 export async function GET() {
   const user = await requireAdmin();
@@ -42,19 +44,19 @@ export async function PATCH(request: NextRequest) {
   const body = await request.json();
   const { specialistId, status } = body as {
     specialistId?: string;
-    status?: "APPROVED" | "REJECTED";
+    status?: VerificationStatus;
   };
 
   if (!specialistId || !status) {
     return jsonError("specialistId and status required");
   }
+  if (status !== "PENDING" && status !== "APPROVED" && status !== "REJECTED") {
+    return jsonError("Invalid status");
+  }
 
   const profile = await prisma.specialistProfile.update({
     where: { id: specialistId },
-    data: {
-      verificationStatus: status,
-      ...(status === "APPROVED" ? { verifiedAt: new Date() } : {}),
-    },
+    data: verificationWriteForStatus(status),
   });
 
   await logAudit(admin.id, "UPDATE_SPECIALIST", "SpecialistProfile", specialistId, {

@@ -51,6 +51,30 @@ export function isSpecialistBookable(profile: VerificationFields & {
   return true;
 }
 
+export function verificationWriteForStatus(status: VerificationStatus) {
+  switch (status) {
+    case "APPROVED":
+      return {
+        verificationStatus: status,
+        verifiedAt: new Date(),
+        idVerifiedAt: new Date(),
+        videoVerifiedAt: new Date(),
+      };
+    case "PENDING":
+    case "REJECTED":
+      return {
+        verificationStatus: status,
+        verifiedAt: null,
+        idVerifiedAt: null,
+        videoVerifiedAt: null,
+      };
+    default: {
+      const exhaustive: never = status;
+      return exhaustive;
+    }
+  }
+}
+
 export const verificationSelect = {
   verificationStatus: true,
   operationalStatus: true,

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   isFullyVerified,
   isSpecialistBookable,
+  verificationWriteForStatus,
 } from "../src/lib/verification";
 
 describe("specialist verification", () => {
@@ -34,5 +35,18 @@ describe("specialist verification", () => {
     };
     assert.equal(isFullyVerified(profile), true);
     assert.equal(isSpecialistBookable(profile), true);
+  });
+
+  it("clears verification timestamps when a specialist is pending or rejected", () => {
+    const pending = verificationWriteForStatus("PENDING");
+    const rejected = verificationWriteForStatus("REJECTED");
+    assert.equal(pending.verificationStatus, "PENDING");
+    assert.equal(pending.verifiedAt, null);
+    assert.equal(pending.idVerifiedAt, null);
+    assert.equal(pending.videoVerifiedAt, null);
+    assert.equal(rejected.verificationStatus, "REJECTED");
+    assert.equal(rejected.verifiedAt, null);
+    assert.equal(rejected.idVerifiedAt, null);
+    assert.equal(rejected.videoVerifiedAt, null);
   });
 });

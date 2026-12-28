@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { jsonError, jsonSuccess } from "@/lib/api";
 import { requireAdmin, logAudit } from "@/lib/admin";
 import { sanitizeSpecialistProfile } from "@/lib/specialist-profile";
+import { verificationWriteForStatus } from "@/lib/verification";
 import type { VerificationStatus } from "@prisma/client";
 
 export async function GET(request: NextRequest) {
@@ -69,13 +70,16 @@ export async function PATCH(request: NextRequest) {
     verificationStatus?: VerificationStatus;
     idDocumentUrl?: string;
     videoIntroUrl?: string;
-    verifiedAt?: Date;
+    verifiedAt?: Date | null;
     idVerifiedAt?: Date | null;
     videoVerifiedAt?: Date | null;
     operationalStatus?: "ACTIVE" | "PAUSED" | "VACATION" | "FULL";
   } = {};
 
   if (status) {
+    if (status !== "PENDING" && status !== "APPROVED" && status !== "REJECTED") {
+      return jsonError("Invalid status");
+    }
     const current = await prisma.specialistProfile.findUnique({
       where: { id: specialistId },
       select: { idDocumentPath: true, videoIntroUrl: true },
@@ -83,14 +87,7 @@ export async function PATCH(request: NextRequest) {
     if (status === "APPROVED" && (!current?.idDocumentPath || !current.videoIntroUrl)) {
       return jsonError("Identity document and intro video are required before approval");
     }
-    data.verificationStatus = status;
-    if (status === "APPROVED") {
-      data.verifiedAt = new Date();
-      Object.assign(data, {
-        idVerifiedAt: new Date(),
-        videoVerifiedAt: new Date(),
-      });
-    }
+    Object.assign(data, verificationWriteForStatus(status));
   }
   if (operationalStatus) data.operationalStatus = operationalStatus;
   if (idDocumentUrl !== undefined) data.idDocumentUrl = idDocumentUrl;

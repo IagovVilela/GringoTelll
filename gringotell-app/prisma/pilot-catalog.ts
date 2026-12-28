@@ -530,9 +530,7 @@ async function main() {
             categoryId: category.id,
           },
         },
-        update: {
-          status: specialist.verificationStatus === "APPROVED" ? "APPROVED" : "PENDING",
-        },
+        update: {},
         create: {
           specialistId: specialist.id,
           categoryId: category.id,
